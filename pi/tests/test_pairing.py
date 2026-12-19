@@ -299,6 +299,15 @@ class SetupTokenTest(unittest.TestCase):
         self.assertEqual(res.status_code, 303)
         self.assertEqual(res.headers["Location"], "/")
         self.assertIn("0123456789", res.headers["Set-Cookie"])
+        # Strict would keep the cookie off the redirect after a camera app
+        self.assertIn("SameSite=Lax", res.headers["Set-Cookie"])
+
+    def test_the_token_in_the_address_signs_in(self):
+        res = self.get("/?token=0123456789")
+        self.assertEqual(res.status_code, 303)
+        self.assertEqual(res.headers["Location"], "/")
+        self.assertIn("0123456789", res.headers["Set-Cookie"])
+        self.assertEqual(self.get("/?token=wrong").status_code, 401)
 
     def test_a_wrong_or_old_link_does_not(self):
         pairing.new_setup_token(self.state)

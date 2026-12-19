@@ -22,7 +22,7 @@ Security, because this does change what code the Pi runs:
     so nothing typed in a browser can become a command.
   - A branch name is only accepted if it is in the list git itself just
     reported. That is an allowlist of real refs, not a pattern to outsmart.
-  - The session cookie is HttpOnly and SameSite=Strict, and every action also
+  - The session cookie is HttpOnly and SameSite=Lax, and every action also
     carries the token in its POST body, so another site can't drive this one.
 
 It is still a LAN tool with one shared password: keep it on a network you
@@ -1046,9 +1046,12 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _session_cookie(token):
-        # SameSite=Strict is the CSRF defence; the token in each POST body is
-        # the belt to its braces.
-        return (f"{COOKIE}={token}; HttpOnly; SameSite=Strict; "
+        # Lax, not Strict: a link opened from a phone's camera (the Scan to
+        # Pair QR code) counts as another site, and a Strict cookie set there
+        # isn't sent on the redirect that follows, so the page never sees the
+        # session. Lax still keeps the cookie off other sites' POSTs, and every
+        # POST also carries the token in its body.
+        return (f"{COOKIE}={token}; HttpOnly; SameSite=Lax; "
                 f"Path=/; Max-Age=86400")
 
     @staticmethod
@@ -1155,7 +1158,16 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/", "/mqtt", "/state"):
             self._send(page("<div class=card>Not found</div>"), 404)
             return
-        setup = parse_qs(self.path.partition("?")[2]).get("setup", [""])[0]
+        query = parse_qs(self.path.partition("?")[2])
+        given = query.get("token", [""])[0]
+        if path == "/" and given:
+            # The token itself in the address signs in, then leaves it
+            if self._authorized(given):
+                self._redirect("/", cookie=given)
+            else:
+                self._send(login_page("Wrong token."), 401)
+            return
+        setup = query.get("setup", [""])[0]
         if path == "/" and setup:
             # The Scan to Pair QR code's link: good only while this Pi is
             # unpaired. It signs in with the real token, then drops itself
@@ -1216,7 +1228,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Set-Cookie", f"{COOKIE}=; HttpOnly; "
-                             "SameSite=Strict; Path=/; Max-Age=0")
+                             "SameSite=Lax; Path=/; Max-Age=0")
             self.end_headers()
             return
 
