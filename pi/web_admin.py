@@ -306,7 +306,10 @@ main { max-width:40rem; margin:0 auto; }
    names a group of controls rather than the page. */
 h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em;
      text-transform:uppercase; color:#D3D3D3; margin:0 0 .75rem; }
-h1 { font-size:1.5rem; margin:0 0 1rem; display:flex; align-items:center;\n     gap:.6rem; }\n.logo { height:2.5rem; width:auto; }
+/* As in the READMEs' headers and Basil Server's admin page: Basil, the
+   leaf, then what this part of Basil is, lighter. The leaf is 32px tall and
+   the wordmark's capitals stand a little shorter (caps at 0.82). */
+h1 { margin:0 0 1rem; display:flex; align-items:center; gap:.25em;\n     font-family:Roboto,"Segoe UI",system-ui,-apple-system,sans-serif;\n     font-weight:700; font-size:calc(32px / .82); line-height:1; }\nh1 .module { font-weight:300; color:#D3D3D3; }\n.logo { height:32px; width:auto; aspect-ratio:804 / 615; flex:none; }
 .card { background:#422939; border-radius:12px; padding:1rem 1.25rem;
         margin-bottom:1rem; }
 dl { display:grid; grid-template-columns:auto 1fr; gap:.25rem 1rem; margin:0; }
@@ -455,18 +458,21 @@ def logo_path():
 
 
 def page(body, refresh=None, live=False):
-    # The leaf follows the wordmark, as it does on the displays' header.
-    # alt is empty on purpose: the title says "Basil Capture" right beside it,
-    # so a checkout without the png loses a picture, not a word.
-    head = ("<h1>Basil Capture<img src='/logo.png' class=logo alt=''></h1>"
-            if logo_path() else "<h1>Basil Capture</h1>")
+    # Basil, the leaf, then Capture, as in the README's header. alt is empty
+    # on purpose: the words are right beside it, so a checkout without the
+    # png loses a picture, not a word. The leaf is the tab's icon too.
+    logo = logo_path()
+    head = ("<h1 aria-label='Basil Capture'><span>Basil</span>"
+            + ("<img src='/logo.png' class=logo alt=''>" if logo else "")
+            + "<span class=module>Capture</span></h1>")
+    icon = "<link rel=icon href='/logo.png'>" if logo else ""
     meta = (f"<meta http-equiv=refresh content='{refresh}'>"
             if refresh else "")
     script = f"<script>{POLL_JS}</script>" if live else ""
     return (f"<!doctype html><html><head><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             f"{meta}"
-            f"<title>Basil Capture</title><style>{STYLE}</style></head>"
+            f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
             f"<body><main>{head}{body}</main>{script}</body></html>").encode()
 
 
