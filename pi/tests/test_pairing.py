@@ -259,3 +259,183 @@ class AdminUrlTest(unittest.TestCase):
         cfg["web_admin"]["host"] = "0.0.0.0"
         self.assertTrue(pairing.admin_url(cfg).endswith(":8090/"))
         self.assertNotIn("0.0.0.0", pairing.admin_url(cfg))
+
+    def test_a_setup_token_rides_in_the_link(self):
+        cfg = {"web_admin": {"token": "x" * 10, "host": "192.168.1.5"}}
+        self.assertEqual(pairing.admin_url(cfg, "abc"), "http://192.168.1.5:8088/?setup=abc")
+
+
+class SetupTokenTest(unittest.TestCase):
+    """The Scan to Pair QR code's sign-in link, end to end through the page."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        import web_admin
+        self.dir = tempfile.mkdtemp()
+        config = os.path.join(self.dir, "config.yaml")
+        with open(config, "w") as f:
+            f.write('web_admin:\n  token: "0123456789"\n')
+        web_admin.Handler.cfg = web_admin.load_config(config)
+        web_admin.Handler.tap = None
+        self.state = web_admin.Handler.cfg["state_file"]
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web_admin.Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        shutil.rmtree(self.dir)
+
+    def get(self, path):
+        import requests
+        return requests.get(self.url + path, allow_redirects=False, timeout=5)
+
+    def test_the_link_signs_in_while_unpaired(self):
+        token = pairing.new_setup_token(self.state)
+        self.assertEqual(pairing.setup_token(self.state), token)
+        res = self.get(f"/?setup={token}")
+        self.assertEqual(res.status_code, 303)
+        self.assertEqual(res.headers["Location"], "/")
+        self.assertIn("0123456789", res.headers["Set-Cookie"])
+        # Strict would keep the cookie off the redirect after a camera app
+        self.assertIn("SameSite=Lax", res.headers["Set-Cookie"])
+
+    def test_the_token_in_the_address_signs_in(self):
+        res = self.get("/?token=0123456789")
+        self.assertEqual(res.status_code, 303)
+        self.assertEqual(res.headers["Location"], "/")
+        self.assertIn("0123456789", res.headers["Set-Cookie"])
+        self.assertEqual(self.get("/?token=wrong").status_code, 401)
+
+    def test_a_wrong_or_old_link_does_not(self):
+        pairing.new_setup_token(self.state)
+        self.assertEqual(self.get("/?setup=guess").status_code, 401)
+        self.assertEqual(self.get("/?setup=").status_code, 401)  # just the login page
+
+    def test_pairing_ends_the_link(self):
+        token = pairing.new_setup_token(self.state)
+        pairing.pair(SERVER, FakeServer().code, self.state, session=FakeServer())
+        self.assertEqual(pairing.setup_token(self.state), "")
+        self.assertFalse(os.path.exists(pairing.setup_path(self.state)))
+        self.assertEqual(self.get(f"/?setup={token}").status_code, 401)
+
+    def test_sign_out_forgets_the_cookie(self):
+        import requests
+        res = requests.post(self.url + "/logout", allow_redirects=False, timeout=5)
+        self.assertEqual(res.status_code, 303)
+        self.assertIn("Max-Age=0", res.headers["Set-Cookie"])
+
+
+class AccountServer(FakeServer):
+    """FakeServer plus Basil Server's admin sign-in routes."""
+
+    USERS = {"justin": ("right", True, "Justin"), "sam": ("right", False, "Sam")}
+
+    def __init__(self):
+        super().__init__()
+        self.sessions = {}
+        self.down = False
+
+    def request(self, method, url, headers=None, json=None, timeout=None):
+        import requests
+        if self.down:
+            raise requests.ConnectionError("refused")
+        path = url[len(SERVER):]
+        if path == "/api/admin/login":
+            user = self.USERS.get(json["username"])
+            if not user or user[0] != json["password"]:
+                return Response(401, {"error_message": "Wrong username or password"})
+            token = f"s{len(self.sessions)}"
+            self.sessions[token] = json["username"]
+            return Response(200, {"token": token})
+        if path == "/api/admin/me":
+            name = self.sessions[headers["BASIL-SESSION"]]
+            pw, admin, display = self.USERS[name]
+            return Response(200, {"user": {"username": name, "display_name": display},
+                                  "is_admin": admin})
+        if path == "/api/admin/logout":
+            self.sessions.pop(headers["BASIL-SESSION"], None)
+            return Response(204, None)
+        return super().request(method, url, headers=headers, json=json, timeout=timeout)
+
+
+class BasilSignInTest(unittest.TestCase):
+    """A paired Pi's page signs in with Basil Server accounts."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        import web_admin
+        self.web_admin = web_admin
+        self.dir = tempfile.mkdtemp()
+        config = os.path.join(self.dir, "config.yaml")
+        with open(config, "w") as f:
+            f.write('web_admin:\n  token: "0123456789"\n')
+        web_admin.Handler.cfg = web_admin.load_config(config)
+        web_admin.Handler.tap = None
+        self.state_file = web_admin.Handler.cfg["state_file"]
+        self.server = AccountServer()
+        pairing.pair(SERVER, self.server.code, self.state_file, session=self.server)
+        real = pairing.check_login
+        self.addCleanup(setattr, pairing, "check_login", real)
+        pairing.check_login = lambda st, u, p: real(st, u, p, session=self.server)
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web_admin.Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.web_admin.end_all_sessions()
+        shutil.rmtree(self.dir)
+
+    def post(self, path, data, cookie=None):
+        import requests
+        return requests.post(self.url + path, data=data, allow_redirects=False, timeout=5,
+                             cookies={"basil_admin": cookie} if cookie else None)
+
+    def sign_in(self, username="justin", password="right"):
+        return self.post("/login", {"username": username, "password": password})
+
+    def test_the_sign_in_screen_asks_for_a_basil_account(self):
+        import requests
+        body = requests.get(self.url + "/", timeout=5).text
+        self.assertIn("name=username", body)
+        self.assertNotIn("name=token", body)
+        self.assertIn("192.168.1.10:9283", body)
+
+    def test_an_admin_signs_in(self):
+        res = self.sign_in()
+        self.assertEqual(res.status_code, 303)
+        sid = res.cookies["basil_admin"]
+        self.assertNotEqual(sid, "0123456789")  # its own session, not the token
+        self.assertEqual(self.web_admin.session_user(self.web_admin.Handler.cfg, sid)["name"],
+                         "Justin")
+        self.assertEqual(self.server.sessions, {})  # the server's session was closed
+
+    def test_wrong_password_and_non_admins_are_refused(self):
+        res = self.sign_in(password="wrong")
+        self.assertEqual(res.status_code, 401)
+        self.assertIn("Wrong username or password", res.text)
+        res = self.sign_in("sam")
+        self.assertEqual(res.status_code, 401)
+        self.assertIn("Sam isn&#x27;t an admin", res.text)
+
+    def test_with_the_server_down_the_token_is_offered(self):
+        self.server.down = True
+        res = self.sign_in()
+        self.assertEqual(res.status_code, 503)
+        self.assertIn("name=token", res.text)
+        res = self.post("/login", {"token": "0123456789"})
+        self.assertEqual(res.status_code, 303)
+
+    def test_sign_out_and_unpairing_end_the_session(self):
+        cfg = self.web_admin.Handler.cfg
+        sid = self.sign_in().cookies["basil_admin"]
+        self.post("/logout", {}, cookie=sid)
+        self.assertIsNone(self.web_admin.session_user(cfg, sid))
+        sid = self.sign_in().cookies["basil_admin"]
+        pairing.forget(self.state_file)
+        self.assertIsNone(self.web_admin.session_user(cfg, sid))

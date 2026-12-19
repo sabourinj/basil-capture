@@ -72,12 +72,21 @@ class IndicatorScreenTest(unittest.TestCase):
         self.tap._connected = False
         self.assertIn("can&#x27;t reach server...", self.render())
 
-    def test_the_caption_says_whether_the_indicator_is_up(self):
-        self.assertIn("Indicator: &mdash;", self.render())
+    def test_the_scanner_card_says_whether_the_indicator_is_up(self):
+        import web_admin
+        card = lambda: web_admin.scanner_inner(self.tap)
+        self.assertIn("<dt>Indicator</dt><dd>&mdash;", card())
         self.tap.record("basil/fridge/indicator/availability", "offline")
-        self.assertIn("Indicator: <span class=warn>offline", self.render())
+        self.assertIn("<dt>Indicator</dt><dd><span class=warn>offline", card())
         self.tap.record("basil/fridge/indicator/availability", "online")
-        self.assertIn("Indicator: online", self.render())
+        self.assertIn("<dt>Indicator</dt><dd>online", card())
+
+    def test_the_screen_sits_in_the_scanner_card(self):
+        import web_admin
+        card = web_admin.capture_card(self.tap)
+        self.assertIn("class='card scan'><h2>Status</h2>", card)
+        self.assertIn("id=scanner", card)
+        self.assertIn("id=indicator", card)
 
 
 
@@ -102,6 +111,14 @@ class ScannerCardTest(unittest.TestCase):
         out = web_admin.scanner_inner(tap)
         self.assertIn("not paired", out)
         self.assertNotIn("Consume", out)
+
+
+class CreditTest(unittest.TestCase):
+    def test_every_page_ends_with_the_credit(self):
+        import web_admin
+        out = web_admin.page("<p>hi</p>").decode("utf-8")
+        self.assertIn("<footer class=credit>Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin</footer>", out)
+        self.assertLess(out.index("</main>"), out.index("<footer"))
 
 
 if __name__ == "__main__":

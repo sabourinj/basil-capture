@@ -22,7 +22,7 @@ Security, because this does change what code the Pi runs:
     so nothing typed in a browser can become a command.
   - A branch name is only accepted if it is in the list git itself just
     reported. That is an allowlist of real refs, not a pattern to outsmart.
-  - The session cookie is HttpOnly and SameSite=Strict, and every action also
+  - The session cookie is HttpOnly and SameSite=Lax, and every action also
     carries the token in its POST body, so another site can't drive this one.
 
 It is still a LAN tool with one shared password: keep it on a network you
@@ -32,6 +32,7 @@ import hmac
 import html
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -64,6 +65,51 @@ REPO = os.path.dirname(PI_DIR)
 GIT_TIMEOUT = 120          # a pull over a slow link, not a hung one
 DEFAULT_SERVICE = "basil-capture"
 COOKIE = "basil_admin"
+
+# Basil Server sign-ins, in memory: restarting the web server signs everyone
+# out. session id -> {"user": {...}, "expires": epoch seconds}
+SESSIONS = {}
+SESSIONS_LOCK = threading.Lock()
+SESSION_SEC = 12 * 3600
+
+
+def paired_state(cfg):
+    return pairing.load_state(cfg["state_file"]) if pairing else None
+
+
+def session_user(cfg, sid):
+    """The Basil Server user a session belongs to, or None. A session ends
+    with its time, and with the pairing it was checked against."""
+    if not sid or paired_state(cfg) is None:
+        return None
+    with SESSIONS_LOCK:
+        entry = SESSIONS.get(sid)
+        if entry is None:
+            return None
+        if entry["expires"] < time.time():
+            del SESSIONS[sid]
+            return None
+        return entry["user"]
+
+
+def start_session(user):
+    sid = secrets.token_urlsafe(32)
+    with SESSIONS_LOCK:
+        now = time.time()
+        for old in [k for k, v in SESSIONS.items() if v["expires"] < now]:
+            del SESSIONS[old]
+        SESSIONS[sid] = {"user": user, "expires": now + SESSION_SEC}
+    return sid
+
+
+def end_all_sessions():
+    with SESSIONS_LOCK:
+        SESSIONS.clear()
+
+
+def end_session(sid):
+    with SESSIONS_LOCK:
+        SESSIONS.pop(sid, None)
 # One-shot cookie carrying an action's outcome across the redirect that
 # follows it, so the result still has somewhere to appear once the POST
 # has been turned into a GET.
@@ -317,6 +363,7 @@ def do_pair(cfg, form):
                              name=form.get("name", [""])[0])
     except pairing.PairError as e:
         raise CommandError(str(e))
+    end_all_sessions()  # they were checked against the old pairing
     return _restart_both(cfg, f"Paired with {server} as "
                               f"{state['config']['device']['name']}.")
 
@@ -325,15 +372,26 @@ def do_unpair(cfg):
     if pairing is None or pairing.load_state(cfg["state_file"]) is None:
         raise CommandError("This Pi isn't paired.")
     pairing.forget(cfg["state_file"])
+    end_all_sessions()
     return _restart_both(cfg, "Unpaired. Remove it on Basil Server's admin "
                               "page too, which revokes its key.")
+
+
+def fold(key, title, summary, body, open_=False):
+    """A card that folds to its heading, as on Basil Server's admin page. The
+    page remembers which are open (POLL_JS); `open_` is the default before
+    anything is remembered."""
+    return (f"<details class='card fold' data-fold={key}{' open' if open_ else ''}>"
+            f"<summary><h2>{html.escape(title)}</h2>"
+            f"<span class=sum>{summary}</span></summary>{body}</details>")
 
 
 def pairing_card(cfg, hidden):
     """Whether this Pi is paired with Basil Server, and the form that pairs it."""
     if pairing is None:
-        return ("<div class=card><h2>Basil Server</h2><p class=hint "
-                "style='margin:0'>Pairing needs the requests package.</p></div>")
+        return fold("server", "Basil Server", "Unavailable",
+                    "<p class=hint style='margin:0'>Pairing needs the requests "
+                    "package.</p>")
     state = pairing.load_state(cfg["state_file"])
     form = (f"<form method=post action='/act' class=pair>{hidden}"
             "<input type=hidden name=action value=pair>"
@@ -345,12 +403,13 @@ def pairing_card(cfg, hidden):
             f"placeholder='Name in Basil (default {html.escape(socket.gethostname())})'>"
             "<button>{label}</button></form>")
     if state is None:
-        return ("<div class=card><h2>Basil Server</h2>"
-                "<p class=hint style='margin-top:0'>Not paired. On Basil "
+        # Open until you fold it: pairing is the first thing to do
+        return fold("server", "Basil Server", "Not paired",
+                "<p class=hint style='margin-top:0'>On Basil "
                 "Server's admin page, open Capture devices and Add a Capture, "
                 "then scan its QR code with this Pi's scanner, or type the "
                 "server's address and the code here.</p>"
-                + form.replace("{label}", "Pair") + "</div>")
+                + form.replace("{label}", "Pair"), open_=True)
     config = state.get("config") or {}
     broker = config.get("mqtt") or {}
     rows = [("Server", state["server"]),
@@ -362,7 +421,8 @@ def pairing_card(cfg, hidden):
             ("Paired", state.get("paired_at") or "?")]
     dl = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>"
                  for k, v in rows)
-    return ("<div class=card><h2>Basil Server</h2>"
+    host = state["server"].split("://", 1)[-1].rstrip("/")
+    return fold("server", "Basil Server", f"Paired · {html.escape(host)}",
             f"<dl>{dl}</dl>"
             "<p class=hint>This Pi's name and settings are changed on Basil "
             "Server's admin page, under Capture devices. It picks them up "
@@ -374,7 +434,7 @@ def pairing_card(cfg, hidden):
             "<input type=hidden name=action value=unpair>"
             "<button class=secondary onclick=\"return confirm('Unpair this "
             "Pi? It stops scanning into Basil until it pairs again.')\">"
-            "Unpair</button></form></div></div>")
+            "Unpair</button></form></div>")
 
 
 ACTIONS = {
@@ -388,6 +448,9 @@ ACTIONS = {
 
 
 # ------------------------------------------------------------------------- page
+
+# The credit line at the foot of every page, as in the Android app's About
+CREDIT = "Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin"
 
 STYLE = """
 :root { color-scheme: dark; }
@@ -433,6 +496,9 @@ form.picker { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;
 .err { background:#EF9A9A; color:#422939; }
 .warn { color:#FFCC80; }
 .hint { color:#D3D3D3; font-size:14px; margin:-.5rem 0 1rem; }
+/* The credit line, as in the Android app's About */
+.credit { max-width:40rem; margin:2rem auto 1rem; text-align:center;
+          color:#D3D3D3; font-size:13px; opacity:.8; }
 pre { background:#32202D; padding:.75rem; border-radius:8px; overflow:auto;
       font-size:12px; max-height:18rem; }
 /* flex:1 so it shares the login card's row with the Unlock button rather
@@ -446,6 +512,23 @@ a { color:#fff; }
    spaces to break at, and it must not push the page sideways. */
 .evbody { word-break:break-all; margin-top:.1rem; }
 details summary { cursor:pointer; margin:.5rem 0; }
+form.pair { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+form.signin input { font:inherit; padding:.6rem; border-radius:8px; border:0;
+                    flex:1 1 12rem; min-width:0; }
+form.signin .hint { flex-basis:100%; margin:.25rem 0 0; }
+/* Collapsible cards, as on Basil Server's admin page */
+details.fold > summary { display:flex; align-items:center; gap:.6rem; list-style:none; cursor:pointer;
+  margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
+details.fold > summary::-webkit-details-marker { display:none; }
+details.fold > summary h2 { margin:0; }
+details.fold > summary .sum { color:#D3D3D3; font-size:14px; flex:1; text-align:right;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+details.fold > summary::after { content:''; flex:none; width:.5rem; height:.5rem;
+  margin:0 .2rem 0 .1rem; border-right:2px solid #D3D3D3; border-bottom:2px solid #D3D3D3;
+  transform:translateY(-25%) rotate(45deg); transition:transform .15s; }
+details.fold[open] > summary::after { transform:translateY(25%) rotate(-135deg); }
+details.fold[open] > summary { margin-bottom:.75rem; }
+details.fold > summary:hover h2 { color:#fff; }
 input[type=password], form.pair input { font:inherit; padding:.6rem; border-radius:8px;
                        border:0; flex:1 1 12rem; min-width:0; }
 /* The two logs share one card: a tab strip, and a panel that stays closed
@@ -461,9 +544,20 @@ input[type=password], form.pair input { font:inherit; padding:.6rem; border-radi
 .panel pre { margin:0; max-height:22rem; }
 /* The Indicator's screen. One --u is one of its 480 pixels, so every size
    below is the firmware's own number. */
-.ind { position:relative; width:min(100%, 360px); aspect-ratio:1; margin:0 auto;
+/* Side by side where there's room; on a phone, the screen goes under the
+   list, centered. A grid rather than a wrapping row, so it never lands at
+   some in-between width on the right of an empty line. */
+.scan { display:grid; grid-template-columns:minmax(0, 1fr) 160px; gap:1rem;
+        align-items:start; }
+/* The card's title runs across both columns; the grid's gap spaces it */
+.scan > h2 { grid-column:1 / -1; margin:0; }
+@media (max-width: 34rem) {
+  .scan { grid-template-columns:minmax(0, 1fr); }
+  .scan #indicator { width:200px; justify-self:center; }
+}
+.ind { position:relative; width:100%; aspect-ratio:1;
        container-type:inline-size; overflow:hidden; border-radius:6px;
-       background:var(--bg); outline:6px solid #111; outline-offset:0;
+       background:var(--bg); outline:4px solid #111; outline-offset:0;
        font-family:Montserrat,system-ui,sans-serif; }
 .ind * { --u:calc(100cqw / 480); }
 .ind-head { position:absolute; inset:0 0 auto; height:calc(72 * var(--u));
@@ -539,7 +633,8 @@ POLL_JS = """
     if (document.getElementById('scanner')) ids.push('scanner');
     if (document.getElementById('indicator')) ids.push('indicator');
     var open = document.querySelector('.panel:not([hidden])');
-    if (open) ids.push(open.id);
+    // A log inside a folded card is out of sight: don't fetch it
+    if (open && !open.closest('details:not([open])')) ids.push(open.id);
     return ids;
   }
   var busy = false;
@@ -577,6 +672,17 @@ POLL_JS = """
     // Fill it now; waiting for the next beat shows an empty box first.
     if (opening) tick();
   });
+  // Folded cards, remembered per browser like Basil Server's
+  var FOLDS = 'basil-capture-folds', saved = {};
+  try { saved = JSON.parse(localStorage.getItem(FOLDS)) || {}; } catch (e) {}
+  document.querySelectorAll('details.fold').forEach(function (d) {
+    if (d.dataset.fold in saved) d.open = saved[d.dataset.fold];
+    d.addEventListener('toggle', function () {
+      saved[d.dataset.fold] = d.open;
+      try { localStorage.setItem(FOLDS, JSON.stringify(saved)); } catch (e) {}
+      if (d.open) tick();
+    });
+  });
   setInterval(tick, %d);
   document.addEventListener('visibilitychange', tick);
   // ?tab=mqtt or ?tab=service opens one on load - an explicit request, not
@@ -585,7 +691,7 @@ POLL_JS = """
   var want = new URLSearchParams(location.search).get('tab');
   if (want) {
     var t = document.querySelector('.tab[data-tab="' + want + '"]');
-    if (t) t.click();
+    if (t) { t.closest('details').open = true; t.click(); }
   }
 })();
 """ % POLL_MS
@@ -623,15 +729,30 @@ def page(body, refresh=None, live=False):
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             f"{meta}"
             f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
-            f"<body><main>{head}{body}</main>{script}</body></html>").encode()
+            f"<body><main>{head}{body}</main>"
+            f"<footer class=credit>{CREDIT}</footer>{script}</body></html>").encode()
 
 
-def login_page(message=""):
+def login_page(message="", server=None, token=False):
+    """The sign-in screen. Paired with `server`, it takes a Basil Server
+    username and password; otherwise, or with `token` (the server couldn't be
+    reached), this Pi's token from config.yaml."""
     note = f"<div class='card err'>{html.escape(message)}</div>" if message else ""
+    if server and not token:
+        host = html.escape(server.split("://", 1)[-1].rstrip("/"))
+        return page(f"{note}"
+                    "<form class='card signin' method=post action='/login'>"
+                    "<input name=username placeholder='Username' "
+                    "autocomplete=username autofocus required aria-label=Username>"
+                    "<input type=password name=password placeholder='Password' "
+                    "autocomplete=current-password required aria-label=Password>"
+                    "<button>Sign in</button>"
+                    f"<p class=hint>Your Basil Server account, at {host}. "
+                    "Admins only.</p></form>")
     return page(f"{note}"
                 "<form class=card method=post action='/login'>"
-                "<input type=password name=token placeholder='Token' autofocus>"
-                "<button>Unlock</button></form>")
+                "<input type=password name=token placeholder='Token' autofocus "
+                "aria-label=Token><button>Unlock</button></form>")
 
 
 def restarting_page():
@@ -710,6 +831,9 @@ def scanner_inner(tap):
     else:
         avail = "<span class=warn>offline</span>"
 
+    shown = s.get("display")
+    display = ("online" if shown == "online" else
+               "<span class=warn>offline</span>" if shown else "&mdash;")
     seen = ago(s["at"])
     last = dash(s["last"]) + (f" <span class=hint>· {html.escape(seen)}</span>"
                               if seen else "")
@@ -723,7 +847,8 @@ def scanner_inner(tap):
             f"<dt>Queued</dt><dd>{dash(s['queue'])}</dd>"
             "<dt title='What the broker last heard from the capture "
             "service: its birth message, or its Last Will if it dropped'>"
-            f"Service status</dt><dd>{avail}{note}</dd></dl>")
+            f"Service status</dt><dd>{avail}{note}</dd>"
+            f"<dt>Indicator</dt><dd>{display}</dd></dl>")
 
 
 # The Indicator's palette and its 480 x 480 layout, from hmi/basil-hmi.yaml
@@ -826,13 +951,6 @@ def indicator_inner(tap, now=None):
     elif footer:
         out.append(f"<div class=ind-footer>{html.escape(footer)}</div>")
     out.append("</div>")
-
-    display = s.get("display")
-    seen = ("online" if display == "online" else
-            "<span class=warn>offline</span>" if display else "&mdash;")
-    out.append(f"<p class=hint style='margin:.75rem 0 0'>Indicator: {seen}. "
-               "Its main screen, drawn here from the same messages; its other "
-               "pages and its backlight aren't shown.</p>")
     return "".join(out)
 
 
@@ -843,7 +961,14 @@ def capture_card(tap):
     carried a link to it, which the copy on that page had to be rendered
     without. Both logs are tabs on this page, so there is one of everything.
     """
-    return f"<div class=card id=scanner>{scanner_inner(tap)}</div>"
+    if tap is None:
+        return (f"<div class=card><h2>Status</h2>"
+                f"<div id=scanner>{scanner_inner(tap)}</div></div>")
+    return (f"<div class='card scan'><h2>Status</h2>"
+            f"<div id=scanner>{scanner_inner(tap)}</div>"
+            f"<div id=indicator title='The Indicator&#39;s main screen, drawn "
+            "from the same messages. Its other pages and its backlight "
+            f"aren&#39;t shown.'>{indicator_inner(tap)}</div></div>")
 
 
 def svclog_inner(service):
@@ -895,9 +1020,6 @@ def main_page(cfg, token, message=None, error=None):
     dirty = " <span class=warn>· uncommitted changes</span>" if st["dirty"] else ""
 
     out.append(capture_card(Handler.tap))
-    if Handler.tap is not None:
-        out.append("<div class=card><h2>Indicator</h2><div id=indicator>"
-                   f"{indicator_inner(Handler.tap)}</div></div>")
 
     hidden = f"<input type=hidden name=token value='{html.escape(token)}'>"
     out.append(pairing_card(cfg, hidden))
@@ -911,7 +1033,10 @@ def main_page(cfg, token, message=None, error=None):
     # in one card: the details were a box of their own above the controls
     # that change them, which read as status rather than as the thing you
     # were about to act on.
-    out.append("<div class=card><h2>Branch Control</h2><dl>"
+    behind = (f" · {st['behind']} behind" if st["behind"] else
+              f" · {st['ahead']} ahead" if st["ahead"] else "")
+    out.append(fold("branch", "Branch Control",
+                    html.escape(st["branch"] + behind), "<dl>"
                f"<dt>Branch</dt><dd>{html.escape(st['branch'])}{drift}{dirty}</dd>"
                f"<dt>Commit</dt><dd>{html.escape(st['commit'])}</dd>"
                f"<dt>Updated</dt><dd>{html.escape(st['when'])}</dd>"
@@ -930,18 +1055,19 @@ def main_page(cfg, token, message=None, error=None):
                "what is new each time it loads, so reload it to check again. "
                "Update this branch brings those commits down. Neither "
                "switching nor updating takes effect until the service "
-               "restarts.</p></div>")
+               "restarts.</p>"))
 
-    out.append("<div class=card><h2>Service Control</h2><div class=row>")
-    for action, label in (("restart", "Restart service"),
-                          ("restart_web", "Restart web server")):
-        out.append(f"<form method=post action='/act'>{hidden}"
-                   f"<input type=hidden name=action value={action}>"
-                   f"<button class=secondary>{label}</button></form>")
-    out.append("</div><p class=hint style='margin:.75rem 0 0'>Restart service "
-               "is what picks up a branch switch or an update. An update to "
-               "this page itself needs the web server, which takes a few "
-               "seconds and comes back on its own.</p></div>")
+    buttons = "".join(f"<form method=post action='/act'>{hidden}"
+                      f"<input type=hidden name=action value={action}>"
+                      f"<button class=secondary>{label}</button></form>"
+                      for action, label in (("restart", "Restart service"),
+                                            ("restart_web", "Restart web server")))
+    out.append(fold("service", "Service Control", html.escape(cfg["service"]),
+                    f"<div class=row>{buttons}</div>"
+                    "<p class=hint style='margin:.75rem 0 0'>Restart service "
+                    "is what picks up a branch switch or an update. An update to "
+                    "this page itself needs the web server, which takes a few "
+                    "seconds and comes back on its own.</p>"))
 
     # Both logs live behind one tab strip, and both start closed - the page
     # renders neither, so a load costs no journalctl and no message render.
@@ -966,12 +1092,30 @@ def main_page(cfg, token, message=None, error=None):
     # The note sits inside the card, under the panels, where the other two
     # cards keep theirs - a hint floating below the box read as a caption on
     # the page rather than on the thing it explains.
-    out.append(f"<div class=card><div class=tabs>{''.join(tabs)}</div>"
-               f"{''.join(panels)}"
-               f"<p class=hint style='margin:.75rem 0 0'>{note}</p></div>")
+    out.append(fold("logs", "Logs",
+                    "Service, MQTT" if Handler.tap is not None else "Service",
+                    f"<div class=tabs>{''.join(tabs)}</div>{''.join(panels)}"
+                    f"<p class=hint style='margin:.75rem 0 0'>{note}</p>"))
 
     # The branch, the commit and the fetch are answers to questions nobody
     # asks twice a second, so they still only change on a reload.
+    # Last, folded, as on Basil Server's admin page. One shared token is the
+    # only account this page has for now.
+    user = session_user(cfg, token)
+    if user:
+        who, how = html.escape(user["name"]), "Basil Server"
+        if user["name"] != user["username"]:
+            who += f" <span class=hint>· {html.escape(user['username'])}</span>"
+    else:
+        who, how = "this Pi's token", "the token in config.yaml"
+    out.append(fold("account", "Account",
+                    html.escape(user["name"]) if user else "This Pi's token",
+                    f"<dl><dt>Signed in as</dt><dd>{who}</dd>"
+                    f"<dt>With</dt><dd>{how}</dd></dl>"
+                    "<form method=post action='/logout' class=row "
+                    "style='margin-top:.75rem'><button class=secondary>"
+                    "Sign out</button></form>"))
+
     return page("".join(out), live=True)
 
 
@@ -991,8 +1135,17 @@ class Handler(BaseHTTPRequestHandler):
     # -- helpers
 
     def _authorized(self, supplied):
-        return bool(supplied) and hmac.compare_digest(supplied,
-                                                      self.cfg["token"])
+        """The token itself, or a Basil Server sign-in's session id."""
+        if not supplied:
+            return False
+        if hmac.compare_digest(supplied, self.cfg["token"]):
+            return True
+        return session_user(self.cfg, supplied) is not None
+
+    def _login(self, message="", code=401, token=False):
+        state = paired_state(self.cfg)
+        self._send(login_page(message, server=state and state["server"],
+                              token=token), code)
 
     def _cookie_token(self):
         raw = self.headers.get("Cookie")
@@ -1022,9 +1175,12 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _session_cookie(token):
-        # SameSite=Strict is the CSRF defence; the token in each POST body is
-        # the belt to its braces.
-        return (f"{COOKIE}={token}; HttpOnly; SameSite=Strict; "
+        # Lax, not Strict: a link opened from a phone's camera (the Scan to
+        # Pair QR code) counts as another site, and a Strict cookie set there
+        # isn't sent on the redirect that follows, so the page never sees the
+        # session. Lax still keeps the cookie off other sites' POSTs, and every
+        # POST also carries the token in its body.
+        return (f"{COOKIE}={token}; HttpOnly; SameSite=Lax; "
                 f"Path=/; Max-Age=86400")
 
     @staticmethod
@@ -1131,8 +1287,30 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/", "/mqtt", "/state"):
             self._send(page("<div class=card>Not found</div>"), 404)
             return
+        query = parse_qs(self.path.partition("?")[2])
+        given = query.get("token", [""])[0]
+        if path == "/" and given:
+            # The token itself in the address signs in, then leaves it
+            if hmac.compare_digest(given, self.cfg["token"]):
+                self._redirect("/", cookie=given)
+            else:
+                self._login("Wrong token.")
+            return
+        setup = query.get("setup", [""])[0]
+        if path == "/" and setup:
+            # The Scan to Pair QR code's link: good only while this Pi is
+            # unpaired. It signs in with the real token, then drops itself
+            # from the address bar.
+            current = (pairing.setup_token(self.cfg["state_file"])
+                       if pairing else "")
+            if current and hmac.compare_digest(setup, current):
+                self._redirect("/", cookie=self.cfg["token"])
+                return
+            self._login("That sign-in link no longer works: this Pi has "
+                        "paired, or restarted since.")
+            return
         if not self._authorized(self._cookie_token()):
-            self._send(login_page(), 401)
+            self._login()
             return
         if path == "/state":
             self._send_state()
@@ -1166,10 +1344,39 @@ class Handler(BaseHTTPRequestHandler):
         token = form.get("token", [""])[0]
 
         if path == "/login":
-            if not self._authorized(token):
-                self._send(login_page("Wrong token."), 401)
+            state = paired_state(self.cfg)
+            username = form.get("username", [""])[0].strip()
+            if state is not None and username:
+                try:
+                    user = pairing.check_login(
+                        state, username, form.get("password", [""])[0])
+                except pairing.LoginRefused as e:
+                    self._login(str(e))
+                    return
+                except pairing.PairError as e:
+                    # The page has to work when the server doesn't: that is
+                    # when it's needed most. The token is the way in then.
+                    self._login(f"{e} Use this Pi's token instead.", code=503,
+                                token=True)
+                    return
+                self._redirect("/", cookie=start_session(user))
+                return
+            if not token or not hmac.compare_digest(token, self.cfg["token"]):
+                self._login("Wrong token.", token=True)
                 return
             self._redirect("/", cookie=token)
+            return
+
+        if path == "/logout":
+            # Needs no token: forgetting the cookie can't hurt anyone
+            end_session(self._cookie_token())
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Set-Cookie", f"{COOKIE}=; HttpOnly; "
+                             "SameSite=Lax; Path=/; Max-Age=0")
+            self.end_headers()
             return
 
         if path != "/act":
@@ -1180,7 +1387,7 @@ class Handler(BaseHTTPRequestHandler):
         # proves this request came from our own page.
         if not (self._authorized(self._cookie_token())
                 and self._authorized(token)):
-            self._send(login_page("Session expired."), 401)
+            self._login("Session expired.")
             return
 
         name = form.get("action", [""])[0]

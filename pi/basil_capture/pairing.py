@@ -24,6 +24,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import socket
 import subprocess
 import threading
@@ -124,6 +125,37 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
+def setup_path(state_file):
+    """Where an unpaired Pi keeps the setup token its QR code carries."""
+    return os.path.join(os.path.dirname(state_file), "setup_token")
+
+
+def new_setup_token(state_file):
+    """A fresh token for the Scan to Pair QR code: it signs a phone in to the
+    web admin page while this Pi is unpaired, and stops working once it pairs.
+    The web admin runs as its own service, so the two share it through a
+    file."""
+    token = secrets.token_urlsafe(16)
+    path = setup_path(state_file)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token)
+    os.replace(path + ".tmp", path)
+    return token
+
+
+def setup_token(state_file):
+    """The current setup token, or "" when there is none or the Pi is paired."""
+    if load_state(state_file) is not None:
+        return ""
+    try:
+        with open(setup_path(state_file)) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def forget(path):
     try:
         os.remove(path)
@@ -154,9 +186,9 @@ def _error(res):
     return message or f"Basil Server answered {res.status_code}"
 
 
-def admin_url(file_cfg):
+def admin_url(file_cfg, setup=None):
     """This Pi's web admin page, for the unpaired screen's QR code, or "" when
-    there is no page a phone could open."""
+    there is no page a phone could open. With `setup`, the link signs in."""
     web = file_cfg.get("web_admin") or {}
     if not web.get("token"):
         return ""
@@ -165,7 +197,8 @@ def admin_url(file_cfg):
         return ""
     if host in ("0.0.0.0", "::"):
         host = lan_address()
-    return f"http://{host}:{int(web.get('port', 8088))}/"
+    url = f"http://{host}:{int(web.get('port', 8088))}/"
+    return url + f"?setup={setup}" if setup else url
 
 
 def lan_address():
@@ -210,6 +243,7 @@ def pair(server, code, path, name=None, session=requests):
         "config": body,
     }
     save_state(path, state)
+    forget(setup_path(path))  # the QR code's sign-in link stops working
     return state
 
 
@@ -226,6 +260,48 @@ def _call(state, method, path, session=requests, **kw):
     if not res.ok:
         raise PairError(_error(res))
     return res.json()
+
+
+class LoginRefused(Exception):
+    """Basil Server answered, and the answer is no."""
+
+
+def check_login(state, username, password, session=requests):
+    """Checks a Basil Server username and password for the web admin page,
+    and returns the user. Only the server's admins get in. The server session
+    this opens is closed again at once: the page keeps its own.
+
+    Raises LoginRefused for a wrong password or a user who isn't an admin,
+    and PairError when the server can't be reached."""
+    server = state["server"]
+    try:
+        res = session.post(f"{server}/api/admin/login", timeout=TIMEOUT,
+                           json={"username": username, "password": password})
+        if res.status_code in (400, 401, 403):
+            raise LoginRefused(_error(res))
+        if not res.ok:
+            raise PairError(_error(res))
+        token = res.json()["token"]
+        headers = {"BASIL-SESSION": token}
+        try:
+            me = session.request("GET", f"{server}/api/admin/me",
+                                 headers=headers, timeout=TIMEOUT)
+            if not me.ok:
+                raise PairError(_error(me))
+            me = me.json()
+        finally:
+            try:
+                session.request("POST", f"{server}/api/admin/logout",
+                                headers=headers, timeout=TIMEOUT)
+            except requests.RequestException:
+                pass
+    except requests.RequestException as e:
+        raise PairError(f"Couldn't reach Basil Server: {e}")
+    user = me.get("user") or {}
+    name = user.get("display_name") or user.get("username") or username
+    if not me.get("is_admin"):
+        raise LoginRefused(f"{name} isn't an admin on Basil Server.")
+    return {"username": user.get("username") or username, "name": name}
 
 
 def refresh_config(state, path, session=requests):
