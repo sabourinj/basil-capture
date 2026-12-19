@@ -154,11 +154,13 @@ def _error(res):
     return message or f"Basil Server answered {res.status_code}"
 
 
-def pair(server, code, path, session=requests):
-    """Pairs with the server, saves the state and returns it."""
+def pair(server, code, path, name=None, session=requests):
+    """Pairs with the server, saves the state and returns it. The device is
+    called `name` on the server, or this Pi's hostname."""
     try:
         res = session.post(f"{server}/api/basil/devices/pair", timeout=TIMEOUT, json={
             "code": code,
+            "name": (name or "").strip() or socket.gethostname(),
             "hostname": socket.gethostname(),
             "hardware_id": hardware_id(),
             "version": version(),
@@ -239,6 +241,7 @@ def effective_config(file_cfg, state):
         scanner["beeps"] = {**(scanner.get("beeps") or {}), **settings["beeps"]}
     cfg["scanner"] = scanner
     broker = server.get("mqtt")
+    own_mqtt = file_cfg.get("mqtt") or {}
     if broker:
         prefix = broker["topic_prefix"]
         cfg["mqtt"] = {
@@ -247,8 +250,12 @@ def effective_config(file_cfg, state):
             "username": broker.get("username"),
             "password": broker.get("password"),
             "tls": bool(broker.get("tls")),
-            "client_id": broker.get("client_id") or "basil-capture-pi",
-            "discovery": (file_cfg.get("mqtt") or {}).get("discovery", True),
+            # Home Assistant knows the Pi by its client id (discovery builds
+            # the device's id from it), so a client_id already in config.yaml
+            # stays: pairing mustn't turn its entities into a new device.
+            "client_id": own_mqtt.get("client_id") or broker.get("client_id")
+                         or "basil-capture-pi",
+            "discovery": own_mqtt.get("discovery", True),
             **topics(prefix),
             "display_availability_topics": [f"{prefix}/indicator/availability"],
         }

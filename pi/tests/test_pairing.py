@@ -97,6 +97,11 @@ class PairingTest(unittest.TestCase):
         sent = self.server.calls[0][2]
         self.assertEqual(sent["code"], "wtrxs9mk")
         self.assertTrue(sent["hostname"] and sent["hardware_id"])
+        self.assertEqual(sent["name"], sent["hostname"])  # no name typed
+
+    def test_pairing_sends_the_typed_name(self):
+        pairing.pair(SERVER, self.server.code, self.path, name="  Pantry  ", session=self.server)
+        self.assertEqual(self.server.calls[0][2]["name"], "Pantry")
         saved = pairing.load_state(self.path)
         self.assertEqual(saved["config"]["mqtt"]["topic_prefix"], "basil/fridge")
         if os.name == "posix":
@@ -131,6 +136,13 @@ class PairingTest(unittest.TestCase):
         self.assertEqual(mqtt["display_availability_topics"], ["basil/fridge/indicator/availability"])
         self.assertEqual(mqtt["client_id"], "basil-capture-3")
         self.assertIs(mqtt["discovery"], False)
+
+    def test_keeps_the_pis_own_client_id(self):
+        # Home Assistant's device id comes from it: pairing keeps the entities
+        state = pairing.pair(SERVER, self.server.code, self.path, session=self.server)
+        cfg = pairing.effective_config({"mqtt": {"client_id": "basil-capture-pi"}}, state)
+        self.assertEqual(cfg["mqtt"]["client_id"], "basil-capture-pi")
+        self.assertEqual(cfg["mqtt"]["host"], "192.168.1.10")
 
     def test_today_s_topics_for_the_first_device(self):
         # The first Capture gets basil/capture, so its display needs no change
@@ -200,6 +212,7 @@ class WebAdminTest(unittest.TestCase):
         card = web_admin.pairing_card(cfg, "")
         self.assertIn("Not paired", card)
         self.assertIn("value=pair", card)
+        self.assertIn("name=name", card)
 
         server = FakeServer()
         pairing.pair(SERVER, server.code, cfg["state_file"], session=server)

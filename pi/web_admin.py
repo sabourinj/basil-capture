@@ -32,6 +32,7 @@ import hmac
 import html
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -312,7 +313,8 @@ def do_pair(cfg, form):
     try:
         server, code = pairing.parse_typed(form.get("server", [""])[0],
                                            form.get("code", [""])[0])
-        state = pairing.pair(server, code, cfg["state_file"])
+        state = pairing.pair(server, code, cfg["state_file"],
+                             name=form.get("name", [""])[0])
     except pairing.PairError as e:
         raise CommandError(str(e))
     return _restart_both(cfg, f"Paired with {server} as "
@@ -339,6 +341,8 @@ def pairing_card(cfg, hidden):
             "aria-label='Basil Server address' spellcheck=false>"
             "<input name=code placeholder='Pairing code' aria-label='Pairing code' "
             "spellcheck=false autocomplete=off>"
+            "<input name=name maxlength=100 aria-label='Name in Basil' "
+            f"placeholder='Name in Basil (default {html.escape(socket.gethostname())})'>"
             "<button>{label}</button></form>")
     if state is None:
         return ("<div class=card><h2>Basil Server</h2>"
@@ -360,9 +364,9 @@ def pairing_card(cfg, hidden):
                  for k, v in rows)
     return ("<div class=card><h2>Basil Server</h2>"
             f"<dl>{dl}</dl>"
-            "<p class=hint>Settings for this Pi are changed on Basil Server's "
-            "admin page, under Capture devices. It picks them up within a "
-            "minute.</p>"
+            "<p class=hint>This Pi's name and settings are changed on Basil "
+            "Server's admin page, under Capture devices. It picks them up "
+            "within a minute.</p>"
             "<details><summary class=hint>Pair with another server</summary>"
             + form.replace("{label}", "Pair") +
             "</details><div class=row style='margin-top:.75rem'>"

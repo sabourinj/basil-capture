@@ -272,7 +272,8 @@ nano config.yaml           # scanner path and web admin token; see below
 (below) and it waits to be paired. On Basil Server's admin page open **Capture
 devices**, press **Add a Capture**, and scan the QR code it shows with this Pi's
 scanner, or type the server's address and the code into the web admin page's
-**Basil Server** card. The Pi gets its own API key, its settings and the MQTT
+**Basil Server** card (where you can also name it; a scanned code names it
+after the Pi's hostname). The Pi gets its own API key, its settings and the MQTT
 broker, keeps them in `state/device.json` (so it starts even while the server
 is down), and checks in every minute. Its settings (which user it acts as, the
 amount per scan, the shopping list, timings, beeps) are changed on the server's
@@ -282,7 +283,9 @@ the web admin page.
 
 **With Grocy**, or without pairing, fill in the `grocy` and `mqtt` sections as
 `config.example.yaml` shows. Such a Pi can still be paired later by scanning a
-code; once paired, the server's settings are used instead of those two sections.
+code; once paired, the server's settings are used instead of those two sections,
+except `mqtt.client_id`: Home Assistant names the Pi's device after it, so a Pi
+that sets one keeps its entities when it pairs.
 
 Find the scanner's stable device path:
 
