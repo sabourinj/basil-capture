@@ -533,9 +533,8 @@ class Display:
         """The idle screen, worded for the current scan mode."""
         if self._unpaired is not None:
             url = self._unpaired
-            # The address only: the setup token is for the QR code
-            body = (url.split("://", 1)[-1].split("?")[0].rstrip("/") if url
-                    else "Scan a code from Basil Server")
+            # The QR code alone (the address it holds means nothing to read)
+            body = "" if url else "Scan a code from Basil Server"
             self._publish(Status.UNPAIRED, "Scan to Pair", body, qr=url)
             return
         title, body, badge = _IDLE_TEXT.get(self.scan_mode,
