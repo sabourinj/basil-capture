@@ -375,3 +375,9 @@ class UnpairedTest(DisplayTestCase):
     def test_other_screens_send_no_qr(self):
         self.d.show_idle()
         self.assertEqual(self.status()["qr"], "")
+
+    def test_the_screen_shows_the_address_not_the_setup_token(self):
+        self.d.show_unpaired("http://192.168.1.50:8088/?setup=secret")
+        st = self.status()
+        self.assertEqual(st["body"], "192.168.1.50:8088")
+        self.assertIn("setup=secret", st["qr"])

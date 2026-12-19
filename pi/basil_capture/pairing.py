@@ -24,6 +24,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import socket
 import subprocess
 import threading
@@ -124,6 +125,37 @@ def save_state(path, state):
     os.replace(tmp, path)
 
 
+def setup_path(state_file):
+    """Where an unpaired Pi keeps the setup token its QR code carries."""
+    return os.path.join(os.path.dirname(state_file), "setup_token")
+
+
+def new_setup_token(state_file):
+    """A fresh token for the Scan to Pair QR code: it signs a phone in to the
+    web admin page while this Pi is unpaired, and stops working once it pairs.
+    The web admin runs as its own service, so the two share it through a
+    file."""
+    token = secrets.token_urlsafe(16)
+    path = setup_path(state_file)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token)
+    os.replace(path + ".tmp", path)
+    return token
+
+
+def setup_token(state_file):
+    """The current setup token, or "" when there is none or the Pi is paired."""
+    if load_state(state_file) is not None:
+        return ""
+    try:
+        with open(setup_path(state_file)) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def forget(path):
     try:
         os.remove(path)
@@ -154,9 +186,9 @@ def _error(res):
     return message or f"Basil Server answered {res.status_code}"
 
 
-def admin_url(file_cfg):
+def admin_url(file_cfg, setup=None):
     """This Pi's web admin page, for the unpaired screen's QR code, or "" when
-    there is no page a phone could open."""
+    there is no page a phone could open. With `setup`, the link signs in."""
     web = file_cfg.get("web_admin") or {}
     if not web.get("token"):
         return ""
@@ -165,7 +197,8 @@ def admin_url(file_cfg):
         return ""
     if host in ("0.0.0.0", "::"):
         host = lan_address()
-    return f"http://{host}:{int(web.get('port', 8088))}/"
+    url = f"http://{host}:{int(web.get('port', 8088))}/"
+    return url + f"?setup={setup}" if setup else url
 
 
 def lan_address():
@@ -210,6 +243,7 @@ def pair(server, code, path, name=None, session=requests):
         "config": body,
     }
     save_state(path, state)
+    forget(setup_path(path))  # the QR code's sign-in link stops working
     return state
 
 

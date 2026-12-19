@@ -446,6 +446,20 @@ a { color:#fff; }
    spaces to break at, and it must not push the page sideways. */
 .evbody { word-break:break-all; margin-top:.1rem; }
 details summary { cursor:pointer; margin:.5rem 0; }
+form.pair { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+/* Collapsible cards, as on Basil Server's admin page */
+details.fold > summary { display:flex; align-items:center; gap:.6rem; list-style:none;
+  margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
+details.fold > summary::-webkit-details-marker { display:none; }
+details.fold > summary h2 { margin:0; }
+details.fold > summary .sum { color:#D3D3D3; font-size:14px; flex:1; text-align:right;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+details.fold > summary::after { content:''; flex:none; width:.5rem; height:.5rem;
+  margin:0 .2rem 0 .1rem; border-right:2px solid #D3D3D3; border-bottom:2px solid #D3D3D3;
+  transform:translateY(-25%) rotate(45deg); transition:transform .15s; }
+details.fold[open] > summary::after { transform:translateY(25%) rotate(-135deg); }
+details.fold[open] > summary { margin-bottom:.75rem; }
+details.fold > summary:hover h2 { color:#fff; }
 input[type=password], form.pair input { font:inherit; padding:.6rem; border-radius:8px;
                        border:0; flex:1 1 12rem; min-width:0; }
 /* The two logs share one card: a tab strip, and a panel that stays closed
@@ -461,9 +475,12 @@ input[type=password], form.pair input { font:inherit; padding:.6rem; border-radi
 .panel pre { margin:0; max-height:22rem; }
 /* The Indicator's screen. One --u is one of its 480 pixels, so every size
    below is the firmware's own number. */
-.ind { position:relative; width:min(100%, 360px); aspect-ratio:1; margin:0 auto;
+.scan { display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; }
+.scan #scanner { flex:1 1 14rem; min-width:0; }
+.scan #indicator { flex:none; width:160px; margin-left:auto; }
+.ind { position:relative; width:100%; aspect-ratio:1;
        container-type:inline-size; overflow:hidden; border-radius:6px;
-       background:var(--bg); outline:6px solid #111; outline-offset:0;
+       background:var(--bg); outline:4px solid #111; outline-offset:0;
        font-family:Montserrat,system-ui,sans-serif; }
 .ind * { --u:calc(100cqw / 480); }
 .ind-head { position:absolute; inset:0 0 auto; height:calc(72 * var(--u));
@@ -710,6 +727,9 @@ def scanner_inner(tap):
     else:
         avail = "<span class=warn>offline</span>"
 
+    shown = s.get("display")
+    display = ("online" if shown == "online" else
+               "<span class=warn>offline</span>" if shown else "&mdash;")
     seen = ago(s["at"])
     last = dash(s["last"]) + (f" <span class=hint>· {html.escape(seen)}</span>"
                               if seen else "")
@@ -723,7 +743,8 @@ def scanner_inner(tap):
             f"<dt>Queued</dt><dd>{dash(s['queue'])}</dd>"
             "<dt title='What the broker last heard from the capture "
             "service: its birth message, or its Last Will if it dropped'>"
-            f"Service status</dt><dd>{avail}{note}</dd></dl>")
+            f"Service status</dt><dd>{avail}{note}</dd>"
+            f"<dt>Indicator</dt><dd>{display}</dd></dl>")
 
 
 # The Indicator's palette and its 480 x 480 layout, from hmi/basil-hmi.yaml
@@ -826,13 +847,6 @@ def indicator_inner(tap, now=None):
     elif footer:
         out.append(f"<div class=ind-footer>{html.escape(footer)}</div>")
     out.append("</div>")
-
-    display = s.get("display")
-    seen = ("online" if display == "online" else
-            "<span class=warn>offline</span>" if display else "&mdash;")
-    out.append(f"<p class=hint style='margin:.75rem 0 0'>Indicator: {seen}. "
-               "Its main screen, drawn here from the same messages; its other "
-               "pages and its backlight aren't shown.</p>")
     return "".join(out)
 
 
@@ -843,7 +857,12 @@ def capture_card(tap):
     carried a link to it, which the copy on that page had to be rendered
     without. Both logs are tabs on this page, so there is one of everything.
     """
-    return f"<div class=card id=scanner>{scanner_inner(tap)}</div>"
+    if tap is None:
+        return f"<div class=card id=scanner>{scanner_inner(tap)}</div>"
+    return (f"<div class='card scan'><div id=scanner>{scanner_inner(tap)}</div>"
+            f"<div id=indicator title='The Indicator&#39;s main screen, drawn "
+            "from the same messages. Its other pages and its backlight "
+            f"aren&#39;t shown.'>{indicator_inner(tap)}</div></div>")
 
 
 def svclog_inner(service):
@@ -895,9 +914,6 @@ def main_page(cfg, token, message=None, error=None):
     dirty = " <span class=warn>· uncommitted changes</span>" if st["dirty"] else ""
 
     out.append(capture_card(Handler.tap))
-    if Handler.tap is not None:
-        out.append("<div class=card><h2>Indicator</h2><div id=indicator>"
-                   f"{indicator_inner(Handler.tap)}</div></div>")
 
     hidden = f"<input type=hidden name=token value='{html.escape(token)}'>"
     out.append(pairing_card(cfg, hidden))
@@ -972,6 +988,14 @@ def main_page(cfg, token, message=None, error=None):
 
     # The branch, the commit and the fetch are answers to questions nobody
     # asks twice a second, so they still only change on a reload.
+    # Last, folded, as on Basil Server's admin page. One shared token is the
+    # only account this page has for now.
+    out.append("<details class='card fold'><summary><h2>Account</h2>"
+               "<span class=sum>This Pi's token</span></summary>"
+               "<dl><dt>Signed in with</dt><dd>the token in config.yaml</dd></dl>"
+               "<form method=post action='/logout' class=row style='margin-top:.75rem'>"
+               "<button class=secondary>Sign out</button></form></details>")
+
     return page("".join(out), live=True)
 
 
@@ -1131,6 +1155,19 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/", "/mqtt", "/state"):
             self._send(page("<div class=card>Not found</div>"), 404)
             return
+        setup = parse_qs(self.path.partition("?")[2]).get("setup", [""])[0]
+        if path == "/" and setup:
+            # The Scan to Pair QR code's link: good only while this Pi is
+            # unpaired. It signs in with the real token, then drops itself
+            # from the address bar.
+            current = (pairing.setup_token(self.cfg["state_file"])
+                       if pairing else "")
+            if current and hmac.compare_digest(setup, current):
+                self._redirect("/", cookie=self.cfg["token"])
+                return
+            self._send(login_page("That sign-in link no longer works: this "
+                                  "Pi has paired, or restarted since."), 401)
+            return
         if not self._authorized(self._cookie_token()):
             self._send(login_page(), 401)
             return
@@ -1170,6 +1207,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(login_page("Wrong token."), 401)
                 return
             self._redirect("/", cookie=token)
+            return
+
+        if path == "/logout":
+            # Needs no token: forgetting the cookie can't hurt anyone
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Set-Cookie", f"{COOKIE}=; HttpOnly; "
+                             "SameSite=Strict; Path=/; Max-Age=0")
+            self.end_headers()
             return
 
         if path != "/act":

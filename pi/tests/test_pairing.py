@@ -259,3 +259,61 @@ class AdminUrlTest(unittest.TestCase):
         cfg["web_admin"]["host"] = "0.0.0.0"
         self.assertTrue(pairing.admin_url(cfg).endswith(":8090/"))
         self.assertNotIn("0.0.0.0", pairing.admin_url(cfg))
+
+    def test_a_setup_token_rides_in_the_link(self):
+        cfg = {"web_admin": {"token": "x" * 10, "host": "192.168.1.5"}}
+        self.assertEqual(pairing.admin_url(cfg, "abc"), "http://192.168.1.5:8088/?setup=abc")
+
+
+class SetupTokenTest(unittest.TestCase):
+    """The Scan to Pair QR code's sign-in link, end to end through the page."""
+
+    def setUp(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+        import web_admin
+        self.dir = tempfile.mkdtemp()
+        config = os.path.join(self.dir, "config.yaml")
+        with open(config, "w") as f:
+            f.write('web_admin:\n  token: "0123456789"\n')
+        web_admin.Handler.cfg = web_admin.load_config(config)
+        web_admin.Handler.tap = None
+        self.state = web_admin.Handler.cfg["state_file"]
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), web_admin.Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        shutil.rmtree(self.dir)
+
+    def get(self, path):
+        import requests
+        return requests.get(self.url + path, allow_redirects=False, timeout=5)
+
+    def test_the_link_signs_in_while_unpaired(self):
+        token = pairing.new_setup_token(self.state)
+        self.assertEqual(pairing.setup_token(self.state), token)
+        res = self.get(f"/?setup={token}")
+        self.assertEqual(res.status_code, 303)
+        self.assertEqual(res.headers["Location"], "/")
+        self.assertIn("0123456789", res.headers["Set-Cookie"])
+
+    def test_a_wrong_or_old_link_does_not(self):
+        pairing.new_setup_token(self.state)
+        self.assertEqual(self.get("/?setup=guess").status_code, 401)
+        self.assertEqual(self.get("/?setup=").status_code, 401)  # just the login page
+
+    def test_pairing_ends_the_link(self):
+        token = pairing.new_setup_token(self.state)
+        pairing.pair(SERVER, FakeServer().code, self.state, session=FakeServer())
+        self.assertEqual(pairing.setup_token(self.state), "")
+        self.assertFalse(os.path.exists(pairing.setup_path(self.state)))
+        self.assertEqual(self.get(f"/?setup={token}").status_code, 401)
+
+    def test_sign_out_forgets_the_cookie(self):
+        import requests
+        res = requests.post(self.url + "/logout", allow_redirects=False, timeout=5)
+        self.assertEqual(res.status_code, 303)
+        self.assertIn("Max-Age=0", res.headers["Set-Cookie"])
