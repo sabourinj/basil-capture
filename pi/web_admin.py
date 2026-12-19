@@ -707,7 +707,11 @@ def scanner_inner(tap):
     seen = ago(s["at"])
     last = dash(s["last"]) + (f" <span class=hint>· {html.escape(seen)}</span>"
                               if seen else "")
-    return (f"<dl><dt>Mode</dt><dd>{dash(s['mode_name'])}</dd>"
+    # The retained mode outlives a pairing; an unpaired Pi scans nothing, so
+    # it has none, and the Indicator shows no mode either.
+    mode = ("&mdash; <span class=hint>· not paired</span>"
+            if s["status"] == "unpaired" else dash(s["mode_name"]))
+    return (f"<dl><dt>Mode</dt><dd>{mode}</dd>"
             f"<dt>Screen</dt><dd>{dash(s['status_name'])}</dd>"
             f"<dt>Last item</dt><dd>{last}</dd>"
             f"<dt>Queued</dt><dd>{dash(s['queue'])}</dd>"

@@ -90,5 +90,19 @@ class UnpairedScreenTest(IndicatorScreenTest):
         self.assertIn("Scan to Pair", out)
         self.assertIn("ind-qr", out)
         self.assertNotIn("ind-pill", out)
+
+
+class ScannerCardTest(unittest.TestCase):
+    def test_an_unpaired_pi_has_no_mode(self):
+        import web_admin
+        tap = MqttTap(CFG)
+        tap._connected = True
+        tap.record("basil/fridge/settings/scan_mode", "consume")
+        tap.record("basil/fridge/status", json.dumps({"status": "unpaired"}))
+        out = web_admin.scanner_inner(tap)
+        self.assertIn("not paired", out)
+        self.assertNotIn("Consume", out)
+
+
 if __name__ == "__main__":
     unittest.main()
