@@ -60,16 +60,12 @@ pi/                     Raspberry Pi capture service (Python)
   basil-capture.service systemd unit
   web_admin.py          optional web GUI: branch + service control, logs
   basil-capture-web.service  its systemd unit
-hmi/                    the displays' firmware - one config, two boards
-  basil-hmi.yaml        everything both displays do: MQTT, state, every screen
-  hardware-indicator.yaml   SenseCAP Indicator D1: its board and its sizes
-  hardware-reterminal.yaml  reTerminal D1001: its board and its sizes
+hmi/                    the display's firmware (SenseCAP Indicator D1)
+  basil-hmi.yaml        everything the display does: MQTT, state, every screen
+  hardware-indicator.yaml   its board and its sizes
   mode-control-indicator.yaml    the scan-mode pill on the idle screen
-  mode-control-reterminal.yaml   the scan-mode bar on the idle screen
-  mode-indicator.yaml            paints them, and the page the pill opens
-  mode-reterminal.yaml           paints them
-  basil-capture-indicator.yaml   dashboard stub (picks indicator)
-  basil-capture-reterminal.yaml  dashboard stub (picks reterminal)
+  mode-indicator.yaml            paints it, and the page the pill opens
+  basil-capture-indicator.yaml   dashboard stub (includes basil-hmi.yaml)
   secrets.example.yaml  wifi + mqtt secrets template
   basil_logo.png        the sprig in every banner
 tools/
@@ -84,7 +80,6 @@ tools/
 | `basil/capture/status` | `{"status","title","body","badge","timeout_ms","undo_id","list_id","repeat_id","print_id","product","ts"}` | retained |
 | `basil/capture/availability` | `online` / `offline` | Pi LWT, retained |
 | `basil/capture/indicator/availability` | `online` / `offline` | Indicator LWT |
-| `basil/capture/reterminal/availability` | `online` / `offline` | reTerminal D1001 LWT |
 | `basil/capture/history` | `{"items":[{"id","name"},...]}` | retained; rows of the Recent page |
 | `basil/capture/queue_depth` | integer | retained; scans waiting for Grocy |
 | `basil/capture/repeat` | repeat token | +1 on a result screen: one more of the same |
@@ -179,19 +174,17 @@ label. Printing goes through Grocy's own label printer, so Grocy needs
 `FEATURE_FLAG_LABELPRINTER` and a `LABEL_PRINTER_WEBHOOK`; without them the
 display says *No label printer* rather than failing quietly.
 
-**The two screens offer these differently**, and it is the only place they do.
-The reTerminal has the width to put all four in the open: three segments in one
-bar, with Inventory in a pill beside it. The same layout on the Indicator meant
-four 100 px targets under the reticle with 16 px type, so that screen shows one
-wide pill with the mode now in force, and tapping it opens a page of the four.
-One extra tap to change mode, which is the right way round: scanning has to be
-no-touch, changing mode happens once when you walk up to the shelf.
+**The idle screen shows one wide pill** with the mode now in force, and tapping
+it opens a page of the four. All four in a bar would mean 100 px targets under
+the reticle with 16 px type. One extra tap to change mode is the right way
+round: scanning has to be no-touch, changing mode happens once when you walk up
+to the shelf.
 
-The mode is retained on MQTT, so both displays and the Pi always agree.
+The mode is retained on MQTT, so the display and the Pi always agree.
 
 **Opened and Discard are one-shot.** The scan that uses one spends it: as soon
 as the item is booked, the Pi puts the mode back to Consume and says so on
-MQTT, so both screens follow even if one was asleep for the scan. They are
+MQTT, so the screen follows even if it was asleep for the scan. They are
 chosen for a particular item, and leaving one in force is how the shelf ends up
 with the next scan marked thrown out by someone who never knew the mode was
 set.
@@ -379,93 +372,55 @@ shell command from anything you type, and blocks an update when tracked files
 have uncommitted changes. It is still one shared password on your LAN — don't
 forward the port.
 
-### 3. The displays (ESPHome)
+### 3. The display (ESPHome)
 
-Both displays run **one** config, `hmi/basil-hmi.yaml`. It holds everything a
-display does — the MQTT topics and their handlers, the state, `refresh_screen`
-and every screen's layout. The board comes from `hardware-${device}.yaml`,
-which it includes, and which the `device` substitution picks:
-
-```bash
-esphome -s device indicator run hmi/basil-hmi.yaml
-```
+The display is a SenseCAP Indicator D1. Its config is `hmi/basil-hmi.yaml`,
+which holds everything it does — the MQTT topics and their handlers, the state,
+`refresh_screen` and every screen's layout — and includes the board from
+`hardware-indicator.yaml`:
 
 ```bash
-esphome -s device reterminal run hmi/basil-hmi.yaml
+esphome run hmi/basil-hmi.yaml
 ```
 
-The ESPHome **dashboard** has no way to pass `-s`, so there is a six-line stub
-for each board. Open `hmi/basil-capture-indicator.yaml` or
-`hmi/basil-capture-reterminal.yaml` there instead; each sets `device` and
-includes the real config. Nothing else belongs in them.
+In the ESPHome **dashboard**, open `hmi/basil-capture-indicator.yaml`, a stub
+that includes the real config under the name the dashboard knows the display
+by. Nothing else belongs in it.
 
 Before the first build, merge `hmi/secrets.example.yaml` into your ESPHome
 `secrets.yaml` with real Wi-Fi and MQTT values (the same broker and credentials
-as the Pi). Both boards share the one `hmi/secrets.yaml`.
+as the Pi).
 
-**First flash over USB-C**, then OTA. On the Indicator that is the port on the
-*bottom* of the unit. The reTerminal needs ESPHome 2026.10 or newer (ESP32-P4,
-`esp32_hosted`, the `mipi_dsi` D1001 preset and the `gsl3670` touch driver).
+**First flash over USB-C** (the port on the *bottom* of the unit), then OTA.
+
+(The 8" reTerminal D1001 used to be a second Capture display. It is
+[basil-bulk](https://github.com/sabourinj/basil-bulk)'s panel now.)
 
 #### What goes where
 
-`basil-hmi.yaml` is where you change what a display *does* — a new screen, a
-different topic, a button that behaves differently. Write it once and both
-displays get it. That is the whole point of the file: the two configs used to
-be maintained in lockstep by hand, every change written twice, until one edit
-landed on only one side and they drifted.
+`basil-hmi.yaml` is where you change what the display *does* — a new screen, a
+different topic, a button that behaves differently.
 
-`hardware-indicator.yaml` and `hardware-reterminal.yaml` hold only facts about
-a board: the chip, PSRAM, pins, buses, the display driver, backlight, touch,
-the fonts at that panel's sizes — and that board's **size profile**, which is
-every width, height, offset, radius and font slot the shared layout reads as a
-`${substitution}`. Both files define the same names at their own values, so
-the Indicator's screens stay 480x480 and the reTerminal's stay 800x1280.
+`hardware-indicator.yaml` holds only facts about the board: the chip, PSRAM,
+pins, buses, the display driver, backlight, touch, the fonts at the panel's
+sizes — and its **size profile**, which is every width, height, offset, radius
+and font slot the layout reads as a `${substitution}`, each tuned by eye on the
+real unit and named for what it is (`banner_h`, `hist_label_w`, `font_title`).
 
-`mode-control-${device}.yaml` and `mode-${device}.yaml` are the one exception
-to all of the above: the scan-mode picker, which the two screens genuinely do
-differently (above). The first is the markup, pulled into `main_page` as a
-single widget; the second is a package holding the script that paints it, and
-on the Indicator the page that pill opens. They agree on one id, `mode_area` —
-the thing `refresh_screen` shows on idle and hides on everything else — so the
-shared file never needs to know which screen it is driving. Everything else
-about scan mode is still written once: the global, the topic, the handler that
-follows the broker, and the reset to Consume when the screen sleeps.
+`mode-control-indicator.yaml` and `mode-indicator.yaml` are the scan-mode
+picker. The first is the pill's markup, pulled into `main_page` as a single
+widget; the second is a package holding the script that paints it and the page
+the pill opens. Its id is `mode_area` — the thing `refresh_screen` shows on
+idle and hides on everything else. Everything else about scan mode is in
+`basil-hmi.yaml`: the global, the topic, the handler that follows the broker,
+and the reset to Consume when the screen sleeps.
 
-The size profile is the honest cost of one file. Rewriting the layout in
-percentages so it "just scales" would have thrown away a week of tuning both
-screens by eye on real hardware, so every number each display was tuned to is
-preserved instead, named for what it is (`banner_h`, `mode_seg_w`,
-`hist_label_w`, `font_title`) rather than derived from anything.
+The widget ids are the contract between the files: `basil-hmi.yaml`'s scripts
+show, hide and write to widgets by name, so a renamed id breaks the build.
 
-The widget ids are the contract between the two halves: `basil-hmi.yaml`'s
-scripts show, hide and write to widgets by name, so a renamed id breaks the
-build.
-
-#### The reTerminal
-
-`hardware-reterminal.yaml` is the same status display at 8", for a station
-where the Indicator is too small. It can run next to the Indicator or replace
-it, and the Pi needs no config change: it answers both displays' birth
-messages by default (`display_availability_topics` in `config.example.yaml`).
-
-Pick the orientation with the `rotation` substitution: `"0"` is portrait (the
-panel's native orientation), `"90"` or `"270"` is landscape on the included
-stand. The layout adapts to either. If taps land in the wrong place after
-changing it, add a `transform:` to `touchscreen:`.
-
-Two hardware values come from community configs rather than Seeed's docs and
-are marked UNVERIFIED in that file: `engineering_sample: true` (try `false` if
-the build or boot fails) and the IO-expander pins that power the LCD (check
-these if the backlight comes on but the panel stays black).
-
-With two displays, the result-time slider on either one sets it for both: the
-reTerminal follows the retained `settings/result_sec` value. The Indicator
-pushes its own stored value when the Pi comes online, so after a Pi restart the
-Indicator's setting wins. That is the `owns_result_sec` substitution — exactly
-one display sets it to `"true"`.
-
-The D1001's camera is not used: ESPHome has no driver for it yet.
+`owns_result_sec` says which display's stored result time wins when the Pi
+restarts. With one display it stays `"true"`; a second display on the same Pi
+sets it to `"false"` and follows the retained `settings/result_sec` value.
 
 ### 4. Optional: error beeps on the scanner (Zebra/Symbol SSI mode)
 

@@ -1,18 +1,15 @@
 # =============================================================================
 # Basil Capture HMI - SenseCAP Indicator D1 (ESPHome dashboard stub)
 # =============================================================================
-# The firmware is basil-hmi.yaml; this file only says which board to build it
-# for. It exists because the ESPHome dashboard has no way to pass -s, so it
-# cannot set `device` itself. From the command line this file is unnecessary:
+# The firmware is basil-hmi.yaml; this file only includes it, under the name
+# the ESPHome dashboard already knows this display by. From the command line
+# this file is unnecessary:
 #
-#   esphome -s device indicator run basil-hmi.yaml
+#   esphome run basil-hmi.yaml
 #
-# Nothing else belongs in here. Per-board settings go in hardware-indicator.yaml,
-# and anything either display does goes in basil-hmi.yaml.
+# Nothing else belongs in here. Board settings go in hardware-indicator.yaml,
+# and what the display does goes in basil-hmi.yaml.
 # =============================================================================
-
-substitutions:
-  device: indicator
 
 packages:
   hmi: !include basil-hmi.yaml

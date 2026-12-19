@@ -1,18 +1,16 @@
 # =============================================================================
 # Basil Capture HMI - SenseCAP Indicator D1 (480x480, ESP32-S3)
 # =============================================================================
-# Half of the Indicator's firmware: the board, and the sizes the shared layout
-# is drawn at. The other half - every screen, every handler, the whole MQTT
-# protocol - is in basil-hmi.yaml, which includes this file when it is built
-# with `device` set to `indicator`:
+# Half of the Indicator's firmware: the board, and the sizes the layout is
+# drawn at. The other half - every screen, every handler, the whole MQTT
+# protocol - is in basil-hmi.yaml, which includes this file:
 #
-#   esphome -s device indicator run basil-hmi.yaml
+#   esphome run basil-hmi.yaml
 #
-# or by opening basil-capture-indicator.yaml in the ESPHome dashboard.
+# or open basil-capture-indicator.yaml in the ESPHome dashboard.
 #
 # Nothing in here decides behaviour. If you find yourself wanting to change
-# what a screen DOES from this file, it belongs in basil-hmi.yaml instead, so
-# the reTerminal gets it too.
+# what a screen DOES from this file, it belongs in basil-hmi.yaml instead.
 #
 # Screen sleep: the backlight turns off after the Settings page's "Screen
 # timeout" of quiet (15 s - 10 min, or Never; default 1 min) and wakes on a
@@ -30,14 +28,14 @@ substitutions:
   self_availability_topic: basil/capture/indicator/availability
   # The Indicator owns the result-screen time: it publishes its stored value
   # whenever the Pi comes online, so after a Pi restart its setting is the one
-  # that wins. The reTerminal follows that value rather than pushing its own.
+  # that wins. A second display on the same Pi would set this to "false" and
+  # follow that value rather than pushing its own.
   owns_result_sec: "true"
 
   # --- Size profile ----------------------------------------------------------
   # Every number the shared lvgl: block reads, at this panel's scale. These are
   # not derived from anything: they are what the screen was tuned to by eye on
-  # the real unit, so change one only against the glass. The reTerminal's file
-  # defines the same names at its own sizes.
+  # the real unit, so change one only against the glass.
   #
   # The logo is scaled from an 804x615 source.
   logo_size: 54x41
@@ -89,8 +87,7 @@ substitutions:
   # Scan-mode picker. Unlike everything else in this profile, these are read
   # by this screen's OWN files - mode-control-indicator.yaml (the pill on the
   # idle screen) and mode-indicator.yaml (the page it opens) - and not by the
-  # shared layout, because 480 px has no room for the reTerminal's four-up
-  # bar. They are still tuned here, with the rest of the numbers.
+  # main layout. They are still tuned here, with the rest of the numbers.
   #
   # The pill, in the footer's slot: the same 48 px the bar's segments were,
   # but 240 px wide instead of 100. The name is centered with the chevron

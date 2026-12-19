@@ -1,16 +1,10 @@
 # =============================================================================
 # Scan-mode behaviour and page - SenseCAP Indicator D1
 # =============================================================================
-# A package, pulled in by basil-hmi.yaml as mode-${device}.yaml. It holds the
-# two things this screen's mode picker needs that the reTerminal's does not:
-# the page the pill opens, and the script that paints both of them.
-#
-# These live out here, and not in the shared file, because the two screens
-# have different widgets to paint. Everything else about scan mode is still
-# shared: the global, the MQTT topic, the handlers, and the reset to Consume
-# when the screen sleeps are all in basil-hmi.yaml and written once. Tapping a
-# row here publishes exactly what tapping a segment publishes over there, so
-# the Pi and the other display cannot tell which screen set the mode.
+# A package, pulled in by basil-hmi.yaml. It holds the page the mode pill
+# opens, and the script that paints both of them. Everything else about scan
+# mode - the global, the MQTT topic, the handlers, and the reset to Consume
+# when the screen sleeps - is in basil-hmi.yaml.
 # =============================================================================
 
 script:
@@ -27,8 +21,7 @@ script:
             "Consume", "Opened", "Discard", "Inventory"};
 
           // One row is filled at a time; the rest sink into the page, which
-          // is the header purple for exactly this reason - the same trick the
-          // reTerminal's bar plays with its trough. Every chosen chip looks
+          // is the header purple for exactly this reason. Every chosen chip looks
           // the same, because that is what the app does: ModeButton fills the
           // selected one SuccessGreen and sets its label in DeepPurple,
           // whichever mode it happens to be. This file used to tint them per
