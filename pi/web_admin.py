@@ -543,6 +543,8 @@ input[type=password], form.pair input { font:inherit; padding:.6rem; border-radi
    some in-between width on the right of an empty line. */
 .scan { display:grid; grid-template-columns:minmax(0, 1fr) 160px; gap:1rem;
         align-items:start; }
+/* The card's title runs across both columns; the grid's gap spaces it */
+.scan > h2 { grid-column:1 / -1; margin:0; }
 @media (max-width: 34rem) {
   .scan { grid-template-columns:minmax(0, 1fr); }
   .scan #indicator { width:200px; justify-self:center; }
@@ -953,8 +955,10 @@ def capture_card(tap):
     without. Both logs are tabs on this page, so there is one of everything.
     """
     if tap is None:
-        return f"<div class=card id=scanner>{scanner_inner(tap)}</div>"
-    return (f"<div class='card scan'><div id=scanner>{scanner_inner(tap)}</div>"
+        return (f"<div class=card><h2>Status</h2>"
+                f"<div id=scanner>{scanner_inner(tap)}</div></div>")
+    return (f"<div class='card scan'><h2>Status</h2>"
+            f"<div id=scanner>{scanner_inner(tap)}</div>"
             f"<div id=indicator title='The Indicator&#39;s main screen, drawn "
             "from the same messages. Its other pages and its backlight "
             f"aren&#39;t shown.'>{indicator_inner(tap)}</div></div>")
