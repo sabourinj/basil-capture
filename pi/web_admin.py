@@ -487,9 +487,15 @@ input[type=password], form.pair input { font:inherit; padding:.6rem; border-radi
 .panel pre { margin:0; max-height:22rem; }
 /* The Indicator's screen. One --u is one of its 480 pixels, so every size
    below is the firmware's own number. */
-.scan { display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; }
-.scan #scanner { flex:1 1 14rem; min-width:0; }
-.scan #indicator { flex:none; width:160px; margin-left:auto; }
+/* Side by side where there's room; on a phone, the screen goes under the
+   list, centered. A grid rather than a wrapping row, so it never lands at
+   some in-between width on the right of an empty line. */
+.scan { display:grid; grid-template-columns:minmax(0, 1fr) 160px; gap:1rem;
+        align-items:start; }
+@media (max-width: 34rem) {
+  .scan { grid-template-columns:minmax(0, 1fr); }
+  .scan #indicator { width:200px; justify-self:center; }
+}
 .ind { position:relative; width:100%; aspect-ratio:1;
        container-type:inline-size; overflow:hidden; border-radius:6px;
        background:var(--bg); outline:4px solid #111; outline-offset:0;
