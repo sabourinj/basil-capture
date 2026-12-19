@@ -1,4 +1,13 @@
-# Basil Capture
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg">
+    <img src="docs/header.svg" alt="Basil Capture" height="64">
+  </picture>
+</h1>
+
+### *Scan an item as you use it up, and a screen by the bin shows what happened.*
+
+Part of [Basil](https://github.com/sabourinj/Basil): [Android](https://github.com/sabourinj/basil-android) · [Web](https://github.com/sabourinj/basil-web) · [Server](https://github.com/sabourinj/basil-server) · **Capture** · [Bulk](https://github.com/sabourinj/basil-bulk)
 
 Quick-capture barcode consumption for [Grocy](https://grocy.info/). Scan an item
 on a Raspberry Pi with a USB barcode scanner, automatically **consume** it from
@@ -7,9 +16,9 @@ Grocy stock, and show the result on a
 screen — over MQTT, with no physical connection between the Pi and the display.
 
 Basil Capture is a standalone device/service for keeping inventory accurate as
-things are consumed or discarded. It works alongside **Basil** (an Android
-warehouse-PDA app) but runs entirely on its own — its only dependencies are
-Grocy and an MQTT broker.
+things are consumed or discarded. It works alongside the rest of Basil but runs
+entirely on its own: its only dependencies are an MQTT broker and
+[Basil Server](https://github.com/sabourinj/basil-server) or Grocy.
 
 ## How it works
 
@@ -87,11 +96,14 @@ tools/
 
 ### Tests
 
-The Pi logic has unit tests — no broker, no Grocy, no screen. From `pi/`:
+The Pi logic has unit tests — no broker, no Grocy, no screen. From `pi/`, with
+[uv](https://docs.astral.sh/uv/):
 
+```bash
+uv run --no-project --with "paho-mqtt>=1.6,<2.0" --with PyYAML --with requests --with pyserial python -m unittest discover -s tests
 ```
-python3 -m unittest discover -s tests
-```
+
+(Not `--with-requirements`: `evdev` in `requirements.txt` only builds on Linux.)
 
 They cover the parts with real logic in them: the offline queue's ordering and
 crash recovery, the scan-mode wording, the +1 that folds into a running total,
@@ -532,4 +544,4 @@ MQTT Explorer) to watch `basil/capture/status`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
