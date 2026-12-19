@@ -90,12 +90,15 @@ class Status(Enum):
     # status rather than a success, so the displays can colour it neutrally -
     # green here would claim a change that did not happen.
     FOUND = "found"
+    # Not paired with Basil Server yet: the resting screen instead of idle,
+    # with a QR code to this Pi's web admin page in "qr" when it has one.
+    UNPAIRED = "unpaired"
 
 
 class Display:
     def __init__(self, cfg, result_display_sec=5.0):
-        self.topic = cfg["status_topic"]
-        self.avail = cfg["availability_topic"]
+        self.topic = cfg.get("status_topic", "basil/capture/status")
+        self.avail = cfg.get("availability_topic", "basil/capture/availability")
         self.undo_topic = cfg.get("undo_topic", "basil/capture/undo")
         self.list_topic = cfg.get("list_topic", "basil/capture/shopping_list")
         self.setting_topic = cfg.get("result_sec_topic",
@@ -186,6 +189,9 @@ class Display:
         # While a timed result that main.py doesn't know about ("Undone") is
         # up, show_idle() is a no-op until this passes; the timer below ends it.
         self._hold_until = 0.0
+        # The web admin page's address while waiting to be paired ("" when
+        # there is no page), or None once paired: what idle becomes.
+        self._unpaired = None
         self._undo_handler = None
         self._list_handler = None
         self._print_handler = None
@@ -197,6 +203,8 @@ class Display:
         )
         if cfg.get("username"):
             self.client.username_pw_set(cfg["username"], cfg.get("password", ""))
+        if cfg.get("tls"):
+            self.client.tls_set()
 
         # LWT: broker publishes "offline" if the Pi drops unexpectedly.
         self.client.will_set(self.avail, "offline", qos=1, retain=True)
@@ -468,7 +476,7 @@ class Display:
                 self._publish_idle_locked()
 
     def _publish(self, status, title, body, badge="", timeout_ms=0, undo_id="",
-                 list_id="", repeat_id="", product="", print_id=""):
+                 list_id="", repeat_id="", product="", print_id="", qr=""):
         # "badge", "timeout_ms", "undo_id" and "list_id" are always present, even when
         # empty/zero. The Indicator reads them with defaulting accessors anyway,
         # but emitting them unconditionally keeps retained messages from older
@@ -500,6 +508,9 @@ class Display:
             # Product id the print button sends back, "" to hide it. Only
             # Inventory results carry one.
             "print_id": print_id,
+            # Text for the display to draw as a QR code, "" for none. Only
+            # the unpaired screen sends one: this Pi's web admin address.
+            "qr": qr,
             "ts": int(time.time()),
         })
         self.client.publish(self.topic, payload, qos=1, retain=True)
@@ -520,9 +531,25 @@ class Display:
 
     def _publish_idle_locked(self):
         """The idle screen, worded for the current scan mode."""
+        if self._unpaired is not None:
+            url = self._unpaired
+            body = (url.split("://", 1)[-1].rstrip("/") if url
+                    else "Scan a code from Basil Server")
+            self._publish(Status.UNPAIRED, "Scan to Pair", body, qr=url)
+            return
         title, body, badge = _IDLE_TEXT.get(self.scan_mode,
                                             _IDLE_TEXT[DEFAULT_SCAN_MODE])
         self._publish(Status.IDLE, title, body, badge=badge)
+
+    def show_unpaired(self, admin_url, now=True):
+        """Rest on the Scan to Pair screen, with a QR code to admin_url ("" for
+        none). Timed screens shown after this come back to it, not to idle;
+        now=False only updates the address for when they do."""
+        with self._lock:
+            self._unpaired = admin_url or ""
+            if now:
+                self._supersede()
+                self._publish_idle_locked()
 
     def show_idle(self):
         with self._lock:

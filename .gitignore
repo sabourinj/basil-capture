@@ -18,3 +18,4 @@ venv/
 
 # Editors
 .idea/
+pi/state/

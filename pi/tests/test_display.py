@@ -15,7 +15,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import basil_capture.display as display_module  # noqa: E402
-from basil_capture.display import Display, HISTORY_LEN  # noqa: E402
+from basil_capture.display import Display, HISTORY_LEN, Status  # noqa: E402
 
 STATUS_TOPIC = "basil/capture/status"
 CFG = {"host": "unused", "status_topic": STATUS_TOPIC,
@@ -349,3 +349,29 @@ class DiscoveryTest(DisplayTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnpairedTest(DisplayTestCase):
+    def test_scan_to_pair_carries_the_admin_page(self):
+        self.d.show_unpaired("http://192.168.1.50:8088/")
+        st = self.status()
+        self.assertEqual((st["status"], st["title"], st["body"], st["qr"]),
+                         ("unpaired", "Scan to Pair", "192.168.1.50:8088",
+                          "http://192.168.1.50:8088/"))
+        self.assertEqual(st["timeout_ms"], 0)
+
+    def test_no_admin_page_means_no_qr(self):
+        self.d.show_unpaired("")
+        st = self.status()
+        self.assertEqual((st["body"], st["qr"]), ("Scan a code from Basil Server", ""))
+
+    def test_a_timed_screen_comes_back_to_scan_to_pair(self):
+        self.d.show_unpaired("http://pi:8088/")
+        self.d.show_notice("Not paired", "Scan a pairing code", Status.ERROR)
+        self.assertEqual(self.status()["status"], "error")
+        self.d._finish_hold(self.d._gen)
+        self.assertEqual(self.status()["status"], "unpaired")
+
+    def test_other_screens_send_no_qr(self):
+        self.d.show_idle()
+        self.assertEqual(self.status()["qr"], "")

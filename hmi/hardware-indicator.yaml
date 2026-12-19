@@ -25,7 +25,7 @@ substitutions:
   friendly_name: Basil Capture Indicator
   # This display's own birth/LWT topic. The Pi answers it with a fresh
   # "ready" (display_availability_topics in pi/config.example.yaml).
-  self_availability_topic: basil/capture/indicator/availability
+  self_availability_topic: ${topic_prefix}/indicator/availability
   # The Indicator owns the result-screen time: it publishes its stored value
   # whenever the Pi comes online, so after a Pi restart its setting is the one
   # that wins. A second display on the same Pi would set this to "false" and
@@ -83,6 +83,9 @@ substitutions:
 
   # Countdown bar under the banner.
   countdown_h: "6"
+
+  qr_size: "180"
+  qr_pad: "12"
 
   # Scan-mode picker. Unlike everything else in this profile, these are read
   # by this screen's OWN files - mode-control-indicator.yaml (the pill on the

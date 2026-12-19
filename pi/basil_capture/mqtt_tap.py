@@ -50,6 +50,7 @@ STATUS_NAMES = {
     "queued": "Queued for Grocy",
     "error": "Error",
     "offline": "Offline",
+    "unpaired": "Scan to Pair",
 }
 
 
@@ -87,6 +88,13 @@ class MqttTap:
         self.result_sec_topic = self._cfg.get(
             "result_sec_topic", "basil/capture/settings/result_sec")
         self.subscription = wildcard_for(self.status_topic)
+        # The Indicator's own birth and Last Will, for the screen copy's
+        # caption. Under the same prefix, so the wildcard already hears it.
+        prefix = self.status_topic.rsplit("/", 1)[0]
+        self.display_topics = list(
+            self._cfg.get("display_availability_topics")
+            or [self._cfg.get("indicator_availability_topic",
+                              prefix + "/indicator/availability")])
 
         self.client = mqtt.Client(
             # Its own id - see the module docstring.
@@ -96,6 +104,8 @@ class MqttTap:
         if self._cfg.get("username"):
             self.client.username_pw_set(self._cfg["username"],
                                         self._cfg.get("password", ""))
+        if self._cfg.get("tls"):
+            self.client.tls_set()
         self.client.on_connect = self._on_connect
         self.client.on_disconnect = self._on_disconnect
         self.client.on_message = self._on_message
@@ -245,9 +255,19 @@ class MqttTap:
                 host = self._cfg.get("host", "the broker")
                 error = f"no answer from {host}"
 
+        display = None
+        for topic in self.display_topics:
+            display = payload(topic) or display
+            if display == "online":
+                break
+
         return {
             "connected": connected,
             "error": error,
+            # The status payload as sent, for the screen copy: title, body,
+            # badge, timeout_ms, the button ids and ts.
+            "screen": status,
+            "display": display,
             "mode": mode,
             "mode_name": MODE_NAMES.get(mode or "", mode),
             "status": state,

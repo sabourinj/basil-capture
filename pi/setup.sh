@@ -21,7 +21,7 @@ fi
 
 echo
 echo "Done. Next steps:"
-echo "  1. Edit config.yaml (Grocy key, MQTT host/creds, scanner device_path)."
+echo "  1. Edit config.yaml: scanner device_path and web admin token. Pairing with Basil Server brings the rest; for Grocy, fill in grocy and mqtt."
 echo "  2. Find your scanner path:  ls -l /dev/input/by-id/"
 echo "  3. Log out/in (or reboot) so the 'input' and 'dialout' group memberships apply."
 echo "  4. Test:  ./venv/bin/python main.py"

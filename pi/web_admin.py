@@ -32,6 +32,7 @@ import hmac
 import html
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -48,6 +49,11 @@ try:
     from basil_capture.mqtt_tap import MqttTap
 except ImportError:                                     # pragma: no cover
     MqttTap = None
+# Pairing with Basil Server needs requests; without it the card says so.
+try:
+    from basil_capture import pairing
+except ImportError:                                     # pragma: no cover
+    pairing = None
 
 # Derive the repo from where this file lives, so the service works whatever
 # the checkout is called and whoever owns it - the unit file's paths and the
@@ -287,7 +293,93 @@ def do_restart(cfg):
     return f"Restarted {service}"
 
 
+def _restart_both(cfg, done):
+    """After pairing or unpairing: the scanner service restarts to run with
+    it, and this page, whose MQTT panel watches the same broker, follows."""
+    try:
+        do_restart(cfg)
+    except CommandError:
+        return done + " Restart the service to use it."
+    try:
+        do_restart_web(cfg)
+    except CommandError:
+        pass
+    return done
+
+
+def do_pair(cfg, form):
+    if pairing is None:
+        raise CommandError("Pairing needs the requests package: run setup.sh again.")
+    try:
+        server, code = pairing.parse_typed(form.get("server", [""])[0],
+                                           form.get("code", [""])[0])
+        state = pairing.pair(server, code, cfg["state_file"],
+                             name=form.get("name", [""])[0])
+    except pairing.PairError as e:
+        raise CommandError(str(e))
+    return _restart_both(cfg, f"Paired with {server} as "
+                              f"{state['config']['device']['name']}.")
+
+
+def do_unpair(cfg):
+    if pairing is None or pairing.load_state(cfg["state_file"]) is None:
+        raise CommandError("This Pi isn't paired.")
+    pairing.forget(cfg["state_file"])
+    return _restart_both(cfg, "Unpaired. Remove it on Basil Server's admin "
+                              "page too, which revokes its key.")
+
+
+def pairing_card(cfg, hidden):
+    """Whether this Pi is paired with Basil Server, and the form that pairs it."""
+    if pairing is None:
+        return ("<div class=card><h2>Basil Server</h2><p class=hint "
+                "style='margin:0'>Pairing needs the requests package.</p></div>")
+    state = pairing.load_state(cfg["state_file"])
+    form = (f"<form method=post action='/act' class=pair>{hidden}"
+            "<input type=hidden name=action value=pair>"
+            "<input name=server placeholder='http://192.168.1.10:9283' "
+            "aria-label='Basil Server address' spellcheck=false>"
+            "<input name=code placeholder='Pairing code' aria-label='Pairing code' "
+            "spellcheck=false autocomplete=off>"
+            "<input name=name maxlength=100 aria-label='Name in Basil' "
+            f"placeholder='Name in Basil (default {html.escape(socket.gethostname())})'>"
+            "<button>{label}</button></form>")
+    if state is None:
+        return ("<div class=card><h2>Basil Server</h2>"
+                "<p class=hint style='margin-top:0'>Not paired. On Basil "
+                "Server's admin page, open Capture devices and Add a Capture, "
+                "then scan its QR code with this Pi's scanner, or type the "
+                "server's address and the code here.</p>"
+                + form.replace("{label}", "Pair") + "</div>")
+    config = state.get("config") or {}
+    broker = config.get("mqtt") or {}
+    rows = [("Server", state["server"]),
+            ("Device", f"{config.get('device', {}).get('name', '?')} "
+                       f"(#{state.get('device_id')})"),
+            ("Acts as", (config.get("user") or {}).get("username") or "?"),
+            ("Topics", f"{broker['topic_prefix']}/…" if broker else
+                       "no MQTT broker set on the server"),
+            ("Paired", state.get("paired_at") or "?")]
+    dl = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>"
+                 for k, v in rows)
+    return ("<div class=card><h2>Basil Server</h2>"
+            f"<dl>{dl}</dl>"
+            "<p class=hint>This Pi's name and settings are changed on Basil "
+            "Server's admin page, under Capture devices. It picks them up "
+            "within a minute.</p>"
+            "<details><summary class=hint>Pair with another server</summary>"
+            + form.replace("{label}", "Pair") +
+            "</details><div class=row style='margin-top:.75rem'>"
+            f"<form method=post action='/act'>{hidden}"
+            "<input type=hidden name=action value=unpair>"
+            "<button class=secondary onclick=\"return confirm('Unpair this "
+            "Pi? It stops scanning into Basil until it pairs again.')\">"
+            "Unpair</button></form></div></div>")
+
+
 ACTIONS = {
+    "pair": lambda cfg, form: do_pair(cfg, form),
+    "unpair": lambda cfg, form: do_unpair(cfg),
     "restart_web": lambda cfg, form: do_restart_web(cfg),
     "pull": lambda cfg, form: do_pull(cfg),
     "restart": lambda cfg, form: do_restart(cfg),
@@ -353,7 +445,8 @@ a { color:#fff; }
 /* break-all, not break-word: a payload is one long JSON token with no
    spaces to break at, and it must not push the page sideways. */
 .evbody { word-break:break-all; margin-top:.1rem; }
-input[type=password] { font:inherit; padding:.6rem; border-radius:8px;
+details summary { cursor:pointer; margin:.5rem 0; }
+input[type=password], form.pair input { font:inherit; padding:.6rem; border-radius:8px;
                        border:0; flex:1 1 12rem; min-width:0; }
 /* The two logs share one card: a tab strip, and a panel that stays closed
    until it is asked for. Closed is the default on purpose - the service log
@@ -366,6 +459,62 @@ input[type=password] { font:inherit; padding:.6rem; border-radius:8px;
 .panel { margin-top:1rem; }
 .panel[hidden] { display:none; }
 .panel pre { margin:0; max-height:22rem; }
+/* The Indicator's screen. One --u is one of its 480 pixels, so every size
+   below is the firmware's own number. */
+.ind { position:relative; width:min(100%, 360px); aspect-ratio:1; margin:0 auto;
+       container-type:inline-size; overflow:hidden; border-radius:6px;
+       background:var(--bg); outline:6px solid #111; outline-offset:0;
+       font-family:Montserrat,system-ui,sans-serif; }
+.ind * { --u:calc(100cqw / 480); }
+.ind-head { position:absolute; inset:0 0 auto; height:calc(72 * var(--u));
+            background:#422939; }
+.ind-brand { position:absolute; left:calc(24 * var(--u)); top:50%;
+             transform:translateY(-50%); display:flex; align-items:center;
+             gap:calc(12 * var(--u)); color:#fff;
+             font:700 calc(50 * var(--u))/1 Roboto,system-ui,sans-serif; }
+.ind-brand img { height:calc(41 * var(--u)); aspect-ratio:804/615; }
+.ind-icon { position:absolute; top:calc(8 * var(--u)); box-sizing:border-box;
+            right:calc((12 + (var(--slot) - 1) * 80) * var(--u));
+            width:calc(56 * var(--u)); height:calc(56 * var(--u));
+            padding:calc(12 * var(--u)); fill:#fff; color:#fff;
+            display:flex; align-items:center; justify-content:center;
+            font:700 calc(28 * var(--u))/1 Montserrat,system-ui,sans-serif; }
+.ind-bar { position:absolute; left:0; top:calc(72 * var(--u));
+           height:calc(6 * var(--u)); background:var(--ink);
+           animation:ind-drain linear forwards; }
+@keyframes ind-drain { from { width:calc(var(--from) * 100%); } to { width:0; } }
+.ind-reticle { position:absolute; left:calc(60 * var(--u)); top:calc(159 * var(--u));
+               width:calc(360 * var(--u)); height:calc(210 * var(--u)); }
+.ind-reticle i { position:absolute; width:calc(64 * var(--u)); height:calc(64 * var(--u));
+                 border:0 solid #C9B8C4; }
+.ind-reticle i:nth-child(1) { left:0; top:0; border-width:calc(8 * var(--u)) 0 0 calc(8 * var(--u)); }
+.ind-reticle i:nth-child(2) { right:0; top:0; border-width:calc(8 * var(--u)) calc(8 * var(--u)) 0 0; }
+.ind-reticle i:nth-child(3) { left:0; bottom:0; border-width:0 0 calc(8 * var(--u)) calc(8 * var(--u)); }
+.ind-reticle i:nth-child(4) { right:0; bottom:0; border-width:0 calc(8 * var(--u)) calc(8 * var(--u)) 0; }
+.ind-status { position:absolute; left:calc(20 * var(--u)); width:calc(440 * var(--u));
+              top:calc(264 * var(--u)); transform:translateY(-50%);
+              display:flex; flex-direction:column; align-items:center;
+              gap:calc(24 * var(--u)); color:var(--ink); text-align:center;
+              font-size:calc(28 * var(--u)); line-height:1.2; overflow-wrap:anywhere; }
+.ind-title { font-weight:700; }
+.ind-qr { background:#fff; padding:calc(12 * var(--u)); border-radius:calc(8 * var(--u)); }
+.ind-qr i { display:block; width:calc(180 * var(--u)); height:calc(180 * var(--u));
+            background:repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / calc(30 * var(--u)) calc(30 * var(--u)); }
+.ind-badge { height:calc(44 * var(--u)); line-height:calc(44 * var(--u));
+             padding:0 calc(20 * var(--u)); border-radius:calc(22 * var(--u));
+             background:var(--ink); color:var(--badge-ink);
+             font-size:calc(20 * var(--u)); }
+.ind-footer, .ind-pill { position:absolute; bottom:calc(16 * var(--u));
+                         font-size:calc(20 * var(--u)); }
+.ind-footer { left:calc(20 * var(--u)); width:calc(440 * var(--u));
+              text-align:center; color:#D3D3D3; }
+.ind-pill { left:calc(120 * var(--u)); width:calc(240 * var(--u));
+            height:calc(48 * var(--u)); border-radius:calc(24 * var(--u));
+            background:#A5D6A7; color:#5D3A50; display:flex;
+            align-items:center; justify-content:center; }
+.ind-pill span { transform:translateX(calc(-14 * var(--u))); }
+.ind-pill svg { position:absolute; right:calc(14 * var(--u));
+                width:calc(32 * var(--u)); fill:#5D3A50; }
 """
 
 
@@ -388,6 +537,7 @@ POLL_JS = """
   function wanted() {
     var ids = [];
     if (document.getElementById('scanner')) ids.push('scanner');
+    if (document.getElementById('indicator')) ids.push('indicator');
     var open = document.querySelector('.panel:not([hidden])');
     if (open) ids.push(open.id);
     return ids;
@@ -563,13 +713,127 @@ def scanner_inner(tap):
     seen = ago(s["at"])
     last = dash(s["last"]) + (f" <span class=hint>· {html.escape(seen)}</span>"
                               if seen else "")
-    return (f"<dl><dt>Mode</dt><dd>{dash(s['mode_name'])}</dd>"
+    # The retained mode outlives a pairing; an unpaired Pi scans nothing, so
+    # it has none, and the Indicator shows no mode either.
+    mode = ("&mdash; <span class=hint>· not paired</span>"
+            if s["status"] == "unpaired" else dash(s["mode_name"]))
+    return (f"<dl><dt>Mode</dt><dd>{mode}</dd>"
             f"<dt>Screen</dt><dd>{dash(s['status_name'])}</dd>"
             f"<dt>Last item</dt><dd>{last}</dd>"
             f"<dt>Queued</dt><dd>{dash(s['queue'])}</dd>"
             "<dt title='What the broker last heard from the capture "
             "service: its birth message, or its Last Will if it dropped'>"
             f"Service status</dt><dd>{avail}{note}</dd></dl>")
+
+
+# The Indicator's palette and its 480 x 480 layout, from hmi/basil-hmi.yaml
+# and hardware-indicator.yaml. Change them together.
+IND_BG, IND_BG_DARK, IND_INK_DARK = "#5D3A50", "#422939", "#5D3A50"
+IND_COLORS = {"success": "#A5D6A7", "error": "#EF9A9A", "scanning": "#8E6C88",
+              "queued": "#FFCC80", "found": IND_BG_DARK}
+
+# Material icons (Apache 2.0), the glyphs the Indicator's header draws.
+IND_ICONS = {
+    "settings": "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z",
+    "recent": "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6a7 7 0 1 1 2.06 4.94l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8z",
+    "undo": "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0 1 12.5 9.5c3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z",
+    "list": "M11 9h2V6h3V4h-3V1h-2v3H8v2h3zm-4 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm10 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-9.83-3.25.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.86-7.01L19.42 4l-1.1 2-2.76 5H8.53l-.13-.27L6.16 6l-.95-2-.94-2H1v2h2l3.6 7.59-1.35 2.45A2 2 0 0 0 7 18h12v-2H7.42a.25.25 0 0 1-.25-.25z",
+    "print": "M19 8H5a3 3 0 0 0-3 3v6h4v4h12v-4h4v-6a3 3 0 0 0-3-3zm-3 11H8v-5h8zm3-7a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm-1-9H6v4h12z",
+    "caret": "M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z",
+}
+
+
+def ind_ink(color):
+    """refresh_screen's ink_for(): dark ink on a pale screen, white otherwise."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return IND_INK_DARK if (r * 299 + g * 587 + b * 114) // 1000 > 140 else "#FFFFFF"
+
+
+def ind_icon(name, slot):
+    """A header button. Slots count from the right, as icon_x1..3 do."""
+    return (f"<svg class=ind-icon style='--slot:{slot}' viewBox='0 0 24 24' "
+            f"aria-label='{name}'><path d='{IND_ICONS[name]}'/></svg>")
+
+
+def indicator_inner(tap, now=None):
+    """The Indicator's main screen, redrawn from what it is sent.
+
+    The same topics, the same decisions as refresh_screen in the firmware,
+    so this is what the screen shows - not a picture of it: the Indicator
+    can't send one. Its other pages, its spinner and its backlight are
+    the firmware's own, and this can't see them.
+    """
+    s = tap.snapshot()
+    screen = s.get("screen") or {}
+    status = str(screen.get("status") or "")
+    now = time.time() if now is None else now
+    title = body = badge = footer = ""
+    icons, reticle, pill, left_ms = [], False, False, 0
+
+    if not s["connected"]:
+        bg, title, body, footer = IND_BG_DARK, "Basil Capture", "offline", "can't reach server..."
+    elif not s["online"]:
+        bg, title, body, footer = IND_BG_DARK, "Basil Capture", "offline", "waiting for scanner..."
+    elif status in ("", "idle"):
+        bg, title, reticle, pill = IND_BG, "Ready to Scan", True, True
+        icons = [ind_icon("settings", 1), ind_icon("recent", 2)]
+    else:
+        bg = IND_COLORS.get(status, IND_BG)
+        title = str(screen.get("title") or "")
+        body = str(screen.get("body") or "")
+        badge = str(screen.get("badge") or "")
+        try:
+            timeout = int(screen.get("timeout_ms") or 0)
+            left_ms = int(float(screen.get("ts") or 0) * 1000 + timeout - now * 1000)
+            left_ms = min(left_ms, timeout)
+        except (TypeError, ValueError):
+            timeout = left_ms = 0
+        # The firmware hides these when the countdown runs out.
+        if left_ms > 0:
+            if status == "success" and screen.get("undo_id"):
+                icons.append(ind_icon("undo", 1))
+            if status in ("success", "found") and screen.get("list_id"):
+                icons.append(ind_icon("list", 2))
+            if status == "success" and screen.get("repeat_id"):
+                icons.append("<span class=ind-icon style='--slot:3'>+1</span>")
+            if status == "found" and screen.get("print_id"):
+                icons.append(ind_icon("print", 3))
+
+    ink = ind_ink(bg)
+    out = [f"<div class=ind style='--bg:{bg};--ink:{ink};"
+           f"--badge-ink:{IND_BG if ink == '#FFFFFF' else '#FFFFFF'}' "
+           "role=img aria-label='The Indicator screen'>"
+           "<div class=ind-head><span class=ind-brand>Basil"
+           "<img src='/logo.png' alt=''></span>"
+           f"{''.join(icons)}</div>"]
+    if left_ms > 0:
+        out.append(f"<div class=ind-bar style='--from:{left_ms / timeout:.4f};"
+                   f"animation-duration:{left_ms}ms'></div>")
+    if reticle:
+        out.append("<div class=ind-reticle><i></i><i></i><i></i><i></i></div>")
+    out.append(f"<div class=ind-status><div class=ind-title>{html.escape(title)}</div>")
+    if status == "unpaired" and screen.get("qr") and s["connected"] and s["online"]:
+        # A stand-in, not a real code: it points at this very page.
+        out.append("<div class=ind-qr title='A QR code to this page'><i></i></div>")
+    if body:
+        out.append(f"<div class=ind-body>{html.escape(body)}</div>")
+    if badge:
+        out.append(f"<span class=ind-badge>{html.escape(badge)}</span>")
+    out.append("</div>")
+    if pill:
+        out.append(f"<div class=ind-pill><span>{html.escape(s['mode_name'] or 'Consume')}</span>"
+                   f"<svg viewBox='0 0 24 24'><path d='{IND_ICONS['caret']}'/></svg></div>")
+    elif footer:
+        out.append(f"<div class=ind-footer>{html.escape(footer)}</div>")
+    out.append("</div>")
+
+    display = s.get("display")
+    seen = ("online" if display == "online" else
+            "<span class=warn>offline</span>" if display else "&mdash;")
+    out.append(f"<p class=hint style='margin:.75rem 0 0'>Indicator: {seen}. "
+               "Its main screen, drawn here from the same messages; its other "
+               "pages and its backlight aren't shown.</p>")
+    return "".join(out)
 
 
 def capture_card(tap):
@@ -631,8 +895,12 @@ def main_page(cfg, token, message=None, error=None):
     dirty = " <span class=warn>· uncommitted changes</span>" if st["dirty"] else ""
 
     out.append(capture_card(Handler.tap))
+    if Handler.tap is not None:
+        out.append("<div class=card><h2>Indicator</h2><div id=indicator>"
+                   f"{indicator_inner(Handler.tap)}</div></div>")
 
     hidden = f"<input type=hidden name=token value='{html.escape(token)}'>"
+    out.append(pairing_card(cfg, hidden))
     options = "".join(
         f"<option value='{html.escape(b)}'"
         f"{' selected' if b == st['branch'] else ''}>{html.escape(b)}"
@@ -824,6 +1092,7 @@ class Handler(BaseHTTPRequestHandler):
         wanted = set(query.get("ids", ["scanner"])[0].split(","))
         builders = {
             "scanner": lambda: scanner_inner(tap) if tap else None,
+            "indicator": lambda: indicator_inner(tap) if tap else None,
             "log": lambda: log_inner(tap) if tap else None,
             # Not gated on the tap: journalctl is exactly what you want to
             # read when MQTT is the thing that is broken.
@@ -930,7 +1199,8 @@ class Handler(BaseHTTPRequestHandler):
         # The restart answers from a process that is seconds from exiting,
         # so it lands on a page that waits rather than on one that will be
         # refused mid-restart.
-        target = "/?restarting=1" if name == "restart_web" and not error else "/"
+        restarting = name in ("restart_web", "pair", "unpair") and not error
+        target = "/?restarting=1" if restarting else "/"
         self._redirect(target, flash={"m": message, "e": error})
 
 
@@ -945,7 +1215,12 @@ def load_config(path):
                  "code the Pi runs.")
     # The scanner's own broker settings, reused as-is: one place to change
     # the password, and no chance of this page watching a different broker
-    # from the one the Pi talks to. `web_admin.mqtt: false` opts out.
+    # from the one the Pi talks to. Paired, those come from Basil Server.
+    # `web_admin.mqtt: false` opts out.
+    state_file = os.path.join(os.path.dirname(os.path.abspath(path)),
+                              "state", "device.json")
+    if pairing is not None:
+        whole = pairing.effective_config(whole, pairing.load_state(state_file))
     mqtt_cfg = whole.get("mqtt") or {}
     if not mqtt_cfg.get("host") or cfg.get("mqtt") is False:
         mqtt_cfg = None
@@ -955,6 +1230,7 @@ def load_config(path):
         "port": int(cfg.get("port", 8088)),
         "service": cfg.get("service", DEFAULT_SERVICE),
         "mqtt": mqtt_cfg,
+        "state_file": state_file,
     }
 
 

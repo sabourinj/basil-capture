@@ -89,6 +89,11 @@ tools/
 
 `status` is one of `idle`, `scanning`, `success`, `error`, `queued`, `found`.
 
+These are the topics of a Pi run from `config.yaml`, and of the first Capture
+paired with Basil Server. Every Capture paired after it gets a prefix of its
+own, such as `basil/fridge`, in place of `basil/capture`, so several Captures
+share a broker without clashing. Its Indicator gets the same prefix (see step 3).
+
 ### Tests
 
 The Pi logic has unit tests — no broker, no Grocy, no screen. From `pi/`, with
@@ -227,9 +232,14 @@ and processes the new item immediately, rather than queueing behind it.
 - Raspberry Pi (Zero 2 W or better) with Raspberry Pi OS
 - USB barcode scanner in HID-keyboard mode (the default for most), or a
   Zebra/Symbol scanner in SSI over USB CDC mode for error beeps (see step 4)
-- A running Grocy instance + an API key (Grocy -> Settings -> Manage API keys)
+- [Basil Server](https://github.com/sabourinj/basil-server) 0.2.0 or later to
+  pair with, or a running Grocy instance and an API key (Grocy -> Settings ->
+  Manage API keys)
 - An MQTT broker. These instructions assume the Home Assistant **Mosquitto
   broker** add-on, which authenticates against Home Assistant user accounts.
+- To pair by scanning, a scanner that reads QR codes (a 2D imager such as the
+  Zebra DS9308). With a 1D-only scanner, type the pairing code on the web admin
+  page instead.
 - A SenseCAP Indicator D1
 
 ## Setup
@@ -242,9 +252,11 @@ is empty by default). Create a dedicated local HA user for this project:
 - Settings -> People -> Users -> Add user
 - Name e.g. `basil-capture`, enable **Local access only**, set a strong password.
 
-Use those credentials in **both** the Pi and Indicator configs below. Use the
-broker's **LAN IP** (e.g. `192.168.1.x`), not a public hostname — MQTT traffic
-should stay on the local network, on port `1883`.
+Use the broker's **LAN IP** (e.g. `192.168.1.x`), not a public hostname — MQTT
+traffic should stay on the local network, on port `1883`. With Basil Server,
+enter them once on its admin page, under **MQTT broker**: paired Pis get them
+from there. The Indicator needs them in its own `secrets.yaml` either way
+(step 3), and a Pi run from `config.yaml` in its `mqtt` section.
 
 ### 2. Raspberry Pi
 
@@ -252,8 +264,29 @@ should stay on the local network, on port `1883`.
 git clone https://github.com/<you>/basil-capture.git
 cd basil-capture/pi
 ./setup.sh                 # installs deps, venv, adds you to 'input' group
-nano config.yaml           # fill in Grocy key, MQTT host/creds, scanner path
+nano config.yaml           # scanner path and web admin token; see below
 ```
+
+**With Basil Server**, `config.yaml` needs only the `scanner` section and the
+`web_admin` token: delete the `grocy` and `mqtt` sections. Start the service
+(below) and it waits to be paired: the Indicator says **Scan to Pair** and shows
+a QR code to this Pi's web admin page, for a phone. On Basil Server's admin page open **Capture
+devices**, press **Add a Capture**, and scan the QR code it shows with this Pi's
+scanner, or type the server's address and the code into the web admin page's
+**Basil Server** card (where you can also name it; a scanned code names it
+after the Pi's hostname). The Pi gets its own API key, its settings and the MQTT
+broker, keeps them in `state/device.json` (so it starts even while the server
+is down), and checks in every minute. Its settings (which user it acts as, the
+amount per scan, the shopping list, timings, beeps) are changed on the server's
+Capture devices card and reach the Pi within a minute; removing it there
+unpairs it. A paired Pi ignores pairing codes scanned later: re-pair it from
+the web admin page.
+
+**With Grocy**, or without pairing, fill in the `grocy` and `mqtt` sections as
+`config.example.yaml` shows. Such a Pi can still be paired later by scanning a
+code; once paired, the server's settings are used instead of those two sections,
+except `mqtt.client_id`: Home Assistant names the Pi's device after it, so a Pi
+that sets one keeps its entities when it pairs.
 
 Find the scanner's stable device path:
 
@@ -268,7 +301,8 @@ Log out and back in (so `input` group membership applies), then test:
 ./venv/bin/python main.py
 ```
 
-Scan something — you should see it consume in Grocy and update the Indicator.
+Scan something — you should see it consume in Basil (or Grocy) and update the
+Indicator.
 
 Install as a service so it runs on boot:
 
@@ -390,6 +424,11 @@ by. Nothing else belongs in it.
 Before the first build, merge `hmi/secrets.example.yaml` into your ESPHome
 `secrets.yaml` with real Wi-Fi and MQTT values (the same broker and credentials
 as the Pi).
+
+Every topic the display uses hangs off one substitution, `topic_prefix`
+(default `basil/capture`). For a second Capture, set its Pi's prefix (Basil
+Server's admin page, Capture devices, **Display**) and a name of its own in
+`basil-capture-indicator.yaml`, as the comment there shows.
 
 **First flash over USB-C** (the port on the *bottom* of the unit), then OTA.
 
