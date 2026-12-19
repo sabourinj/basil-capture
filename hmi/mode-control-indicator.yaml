@@ -1,19 +1,16 @@
 # =============================================================================
 # Scan-mode picker - SenseCAP Indicator D1 (480x480)
 # =============================================================================
-# Included by basil-hmi.yaml as one widget of main_page. The two screens pick
-# a scan mode differently, so each brings its own markup, and
-# mode-control-reterminal.yaml is the other one.
+# Included by basil-hmi.yaml as one widget of main_page.
 #
-# The contract with the shared file is one id: `mode_area`, which
+# The contract with basil-hmi.yaml is one id: `mode_area`, which
 # refresh_screen shows on idle and hides on everything else. The ids inside it
-# belong to this device's sync_mode_widget, in mode-indicator.yaml.
+# belong to sync_mode_widget, in mode-indicator.yaml.
 #
-# Why this screen differs. The reTerminal lays all four modes out in the open:
-# a three-segment bar plus Inventory beside it. That needs about 740 px and
-# this panel has 480, so the same layout here meant 100 px segments with
-# 16 px type - four small targets in the footer's slot, under the reticle,
-# where a thumb covers two of them at once.
+# Why a pill and a page: all four modes in a bar need about 740 px and this
+# panel has 480, which meant 100 px segments with 16 px type - four small
+# targets in the footer's slot, under the reticle, where a thumb covers two of
+# them at once.
 #
 # So the modes move to a page of their own (mode-indicator.yaml) and what
 # stays on the idle screen is one wide pill showing the mode now in force.
@@ -25,9 +22,8 @@
 obj:
   id: mode_area
   hidden: true
-  # A transparent strip across the footer's slot, so the shared refresh_screen
-  # has a single thing to show and hide - the same job mode_area does on the
-  # reTerminal, where it holds four widgets instead of one.
+  # A transparent strip across the footer's slot, so refresh_screen has a
+  # single thing to show and hide.
   align: BOTTOM_MID
   y: ${footer_dy}
   width: 100%

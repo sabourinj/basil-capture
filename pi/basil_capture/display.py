@@ -126,14 +126,13 @@ class Display:
         # Every display's birth/LWT topic. When any of them (re)connects we
         # answer with a fresh ready so a freshly booted display doesn't have to
         # wait. `display_availability_topics` lists them; without it, the old
-        # single `indicator_availability_topic` key (or its default) plus the
-        # reTerminal's default topic are used, so existing configs keep working.
+        # single `indicator_availability_topic` key (or its default) is used,
+        # so existing configs keep working.
         topics = cfg.get("display_availability_topics")
         if not topics:
             topics = [
                 cfg.get("indicator_availability_topic",
                         "basil/capture/indicator/availability"),
-                "basil/capture/reterminal/availability",
             ]
         self.display_avail = list(dict.fromkeys(topics))
         # Set by mark_ready() once the scanner is open. Until then the Pi does
