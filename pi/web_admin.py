@@ -329,11 +329,21 @@ def do_unpair(cfg):
                               "page too, which revokes its key.")
 
 
+def fold(key, title, summary, body, open_=False):
+    """A card that folds to its heading, as on Basil Server's admin page. The
+    page remembers which are open (POLL_JS); `open_` is the default before
+    anything is remembered."""
+    return (f"<details class='card fold' data-fold={key}{' open' if open_ else ''}>"
+            f"<summary><h2>{html.escape(title)}</h2>"
+            f"<span class=sum>{summary}</span></summary>{body}</details>")
+
+
 def pairing_card(cfg, hidden):
     """Whether this Pi is paired with Basil Server, and the form that pairs it."""
     if pairing is None:
-        return ("<div class=card><h2>Basil Server</h2><p class=hint "
-                "style='margin:0'>Pairing needs the requests package.</p></div>")
+        return fold("server", "Basil Server", "Unavailable",
+                    "<p class=hint style='margin:0'>Pairing needs the requests "
+                    "package.</p>")
     state = pairing.load_state(cfg["state_file"])
     form = (f"<form method=post action='/act' class=pair>{hidden}"
             "<input type=hidden name=action value=pair>"
@@ -345,12 +355,13 @@ def pairing_card(cfg, hidden):
             f"placeholder='Name in Basil (default {html.escape(socket.gethostname())})'>"
             "<button>{label}</button></form>")
     if state is None:
-        return ("<div class=card><h2>Basil Server</h2>"
-                "<p class=hint style='margin-top:0'>Not paired. On Basil "
+        # Open until you fold it: pairing is the first thing to do
+        return fold("server", "Basil Server", "Not paired",
+                "<p class=hint style='margin-top:0'>On Basil "
                 "Server's admin page, open Capture devices and Add a Capture, "
                 "then scan its QR code with this Pi's scanner, or type the "
                 "server's address and the code here.</p>"
-                + form.replace("{label}", "Pair") + "</div>")
+                + form.replace("{label}", "Pair"), open_=True)
     config = state.get("config") or {}
     broker = config.get("mqtt") or {}
     rows = [("Server", state["server"]),
@@ -362,7 +373,8 @@ def pairing_card(cfg, hidden):
             ("Paired", state.get("paired_at") or "?")]
     dl = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>"
                  for k, v in rows)
-    return ("<div class=card><h2>Basil Server</h2>"
+    host = state["server"].split("://", 1)[-1].rstrip("/")
+    return fold("server", "Basil Server", f"Paired · {html.escape(host)}",
             f"<dl>{dl}</dl>"
             "<p class=hint>This Pi's name and settings are changed on Basil "
             "Server's admin page, under Capture devices. It picks them up "
@@ -374,7 +386,7 @@ def pairing_card(cfg, hidden):
             "<input type=hidden name=action value=unpair>"
             "<button class=secondary onclick=\"return confirm('Unpair this "
             "Pi? It stops scanning into Basil until it pairs again.')\">"
-            "Unpair</button></form></div></div>")
+            "Unpair</button></form></div>")
 
 
 ACTIONS = {
@@ -448,7 +460,7 @@ a { color:#fff; }
 details summary { cursor:pointer; margin:.5rem 0; }
 form.pair { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
 /* Collapsible cards, as on Basil Server's admin page */
-details.fold > summary { display:flex; align-items:center; gap:.6rem; list-style:none;
+details.fold > summary { display:flex; align-items:center; gap:.6rem; list-style:none; cursor:pointer;
   margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
 details.fold > summary::-webkit-details-marker { display:none; }
 details.fold > summary h2 { margin:0; }
@@ -556,7 +568,8 @@ POLL_JS = """
     if (document.getElementById('scanner')) ids.push('scanner');
     if (document.getElementById('indicator')) ids.push('indicator');
     var open = document.querySelector('.panel:not([hidden])');
-    if (open) ids.push(open.id);
+    // A log inside a folded card is out of sight: don't fetch it
+    if (open && !open.closest('details:not([open])')) ids.push(open.id);
     return ids;
   }
   var busy = false;
@@ -594,6 +607,17 @@ POLL_JS = """
     // Fill it now; waiting for the next beat shows an empty box first.
     if (opening) tick();
   });
+  // Folded cards, remembered per browser like Basil Server's
+  var FOLDS = 'basil-capture-folds', saved = {};
+  try { saved = JSON.parse(localStorage.getItem(FOLDS)) || {}; } catch (e) {}
+  document.querySelectorAll('details.fold').forEach(function (d) {
+    if (d.dataset.fold in saved) d.open = saved[d.dataset.fold];
+    d.addEventListener('toggle', function () {
+      saved[d.dataset.fold] = d.open;
+      try { localStorage.setItem(FOLDS, JSON.stringify(saved)); } catch (e) {}
+      if (d.open) tick();
+    });
+  });
   setInterval(tick, %d);
   document.addEventListener('visibilitychange', tick);
   // ?tab=mqtt or ?tab=service opens one on load - an explicit request, not
@@ -602,7 +626,7 @@ POLL_JS = """
   var want = new URLSearchParams(location.search).get('tab');
   if (want) {
     var t = document.querySelector('.tab[data-tab="' + want + '"]');
-    if (t) t.click();
+    if (t) { t.closest('details').open = true; t.click(); }
   }
 })();
 """ % POLL_MS
@@ -927,7 +951,10 @@ def main_page(cfg, token, message=None, error=None):
     # in one card: the details were a box of their own above the controls
     # that change them, which read as status rather than as the thing you
     # were about to act on.
-    out.append("<div class=card><h2>Branch Control</h2><dl>"
+    behind = (f" · {st['behind']} behind" if st["behind"] else
+              f" · {st['ahead']} ahead" if st["ahead"] else "")
+    out.append(fold("branch", "Branch Control",
+                    html.escape(st["branch"] + behind), "<dl>"
                f"<dt>Branch</dt><dd>{html.escape(st['branch'])}{drift}{dirty}</dd>"
                f"<dt>Commit</dt><dd>{html.escape(st['commit'])}</dd>"
                f"<dt>Updated</dt><dd>{html.escape(st['when'])}</dd>"
@@ -946,18 +973,19 @@ def main_page(cfg, token, message=None, error=None):
                "what is new each time it loads, so reload it to check again. "
                "Update this branch brings those commits down. Neither "
                "switching nor updating takes effect until the service "
-               "restarts.</p></div>")
+               "restarts.</p>"))
 
-    out.append("<div class=card><h2>Service Control</h2><div class=row>")
-    for action, label in (("restart", "Restart service"),
-                          ("restart_web", "Restart web server")):
-        out.append(f"<form method=post action='/act'>{hidden}"
-                   f"<input type=hidden name=action value={action}>"
-                   f"<button class=secondary>{label}</button></form>")
-    out.append("</div><p class=hint style='margin:.75rem 0 0'>Restart service "
-               "is what picks up a branch switch or an update. An update to "
-               "this page itself needs the web server, which takes a few "
-               "seconds and comes back on its own.</p></div>")
+    buttons = "".join(f"<form method=post action='/act'>{hidden}"
+                      f"<input type=hidden name=action value={action}>"
+                      f"<button class=secondary>{label}</button></form>"
+                      for action, label in (("restart", "Restart service"),
+                                            ("restart_web", "Restart web server")))
+    out.append(fold("service", "Service Control", html.escape(cfg["service"]),
+                    f"<div class=row>{buttons}</div>"
+                    "<p class=hint style='margin:.75rem 0 0'>Restart service "
+                    "is what picks up a branch switch or an update. An update to "
+                    "this page itself needs the web server, which takes a few "
+                    "seconds and comes back on its own.</p>"))
 
     # Both logs live behind one tab strip, and both start closed - the page
     # renders neither, so a load costs no journalctl and no message render.
@@ -982,19 +1010,20 @@ def main_page(cfg, token, message=None, error=None):
     # The note sits inside the card, under the panels, where the other two
     # cards keep theirs - a hint floating below the box read as a caption on
     # the page rather than on the thing it explains.
-    out.append(f"<div class=card><div class=tabs>{''.join(tabs)}</div>"
-               f"{''.join(panels)}"
-               f"<p class=hint style='margin:.75rem 0 0'>{note}</p></div>")
+    out.append(fold("logs", "Logs",
+                    "Service, MQTT" if Handler.tap is not None else "Service",
+                    f"<div class=tabs>{''.join(tabs)}</div>{''.join(panels)}"
+                    f"<p class=hint style='margin:.75rem 0 0'>{note}</p>"))
 
     # The branch, the commit and the fetch are answers to questions nobody
     # asks twice a second, so they still only change on a reload.
     # Last, folded, as on Basil Server's admin page. One shared token is the
     # only account this page has for now.
-    out.append("<details class='card fold'><summary><h2>Account</h2>"
-               "<span class=sum>This Pi's token</span></summary>"
-               "<dl><dt>Signed in with</dt><dd>the token in config.yaml</dd></dl>"
-               "<form method=post action='/logout' class=row style='margin-top:.75rem'>"
-               "<button class=secondary>Sign out</button></form></details>")
+    out.append(fold("account", "Account", "This Pi's token",
+                    "<dl><dt>Signed in with</dt><dd>the token in config.yaml</dd></dl>"
+                    "<form method=post action='/logout' class=row "
+                    "style='margin-top:.75rem'><button class=secondary>"
+                    "Sign out</button></form>"))
 
     return page("".join(out), live=True)
 
