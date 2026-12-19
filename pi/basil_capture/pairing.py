@@ -262,6 +262,48 @@ def _call(state, method, path, session=requests, **kw):
     return res.json()
 
 
+class LoginRefused(Exception):
+    """Basil Server answered, and the answer is no."""
+
+
+def check_login(state, username, password, session=requests):
+    """Checks a Basil Server username and password for the web admin page,
+    and returns the user. Only the server's admins get in. The server session
+    this opens is closed again at once: the page keeps its own.
+
+    Raises LoginRefused for a wrong password or a user who isn't an admin,
+    and PairError when the server can't be reached."""
+    server = state["server"]
+    try:
+        res = session.post(f"{server}/api/admin/login", timeout=TIMEOUT,
+                           json={"username": username, "password": password})
+        if res.status_code in (400, 401, 403):
+            raise LoginRefused(_error(res))
+        if not res.ok:
+            raise PairError(_error(res))
+        token = res.json()["token"]
+        headers = {"BASIL-SESSION": token}
+        try:
+            me = session.request("GET", f"{server}/api/admin/me",
+                                 headers=headers, timeout=TIMEOUT)
+            if not me.ok:
+                raise PairError(_error(me))
+            me = me.json()
+        finally:
+            try:
+                session.request("POST", f"{server}/api/admin/logout",
+                                headers=headers, timeout=TIMEOUT)
+            except requests.RequestException:
+                pass
+    except requests.RequestException as e:
+        raise PairError(f"Couldn't reach Basil Server: {e}")
+    user = me.get("user") or {}
+    name = user.get("display_name") or user.get("username") or username
+    if not me.get("is_admin"):
+        raise LoginRefused(f"{name} isn't an admin on Basil Server.")
+    return {"username": user.get("username") or username, "name": name}
+
+
 def refresh_config(state, path, session=requests):
     """Fetches the device's config from the server and saves it."""
     state["config"] = _call(state, "GET", "config", session=session)

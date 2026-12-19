@@ -32,6 +32,7 @@ import hmac
 import html
 import json
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -64,6 +65,51 @@ REPO = os.path.dirname(PI_DIR)
 GIT_TIMEOUT = 120          # a pull over a slow link, not a hung one
 DEFAULT_SERVICE = "basil-capture"
 COOKIE = "basil_admin"
+
+# Basil Server sign-ins, in memory: restarting the web server signs everyone
+# out. session id -> {"user": {...}, "expires": epoch seconds}
+SESSIONS = {}
+SESSIONS_LOCK = threading.Lock()
+SESSION_SEC = 12 * 3600
+
+
+def paired_state(cfg):
+    return pairing.load_state(cfg["state_file"]) if pairing else None
+
+
+def session_user(cfg, sid):
+    """The Basil Server user a session belongs to, or None. A session ends
+    with its time, and with the pairing it was checked against."""
+    if not sid or paired_state(cfg) is None:
+        return None
+    with SESSIONS_LOCK:
+        entry = SESSIONS.get(sid)
+        if entry is None:
+            return None
+        if entry["expires"] < time.time():
+            del SESSIONS[sid]
+            return None
+        return entry["user"]
+
+
+def start_session(user):
+    sid = secrets.token_urlsafe(32)
+    with SESSIONS_LOCK:
+        now = time.time()
+        for old in [k for k, v in SESSIONS.items() if v["expires"] < now]:
+            del SESSIONS[old]
+        SESSIONS[sid] = {"user": user, "expires": now + SESSION_SEC}
+    return sid
+
+
+def end_all_sessions():
+    with SESSIONS_LOCK:
+        SESSIONS.clear()
+
+
+def end_session(sid):
+    with SESSIONS_LOCK:
+        SESSIONS.pop(sid, None)
 # One-shot cookie carrying an action's outcome across the redirect that
 # follows it, so the result still has somewhere to appear once the POST
 # has been turned into a GET.
@@ -317,6 +363,7 @@ def do_pair(cfg, form):
                              name=form.get("name", [""])[0])
     except pairing.PairError as e:
         raise CommandError(str(e))
+    end_all_sessions()  # they were checked against the old pairing
     return _restart_both(cfg, f"Paired with {server} as "
                               f"{state['config']['device']['name']}.")
 
@@ -325,6 +372,7 @@ def do_unpair(cfg):
     if pairing is None or pairing.load_state(cfg["state_file"]) is None:
         raise CommandError("This Pi isn't paired.")
     pairing.forget(cfg["state_file"])
+    end_all_sessions()
     return _restart_both(cfg, "Unpaired. Remove it on Basil Server's admin "
                               "page too, which revokes its key.")
 
@@ -459,6 +507,9 @@ a { color:#fff; }
 .evbody { word-break:break-all; margin-top:.1rem; }
 details summary { cursor:pointer; margin:.5rem 0; }
 form.pair { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+form.signin input { font:inherit; padding:.6rem; border-radius:8px; border:0;
+                    flex:1 1 12rem; min-width:0; }
+form.signin .hint { flex-basis:100%; margin:.25rem 0 0; }
 /* Collapsible cards, as on Basil Server's admin page */
 details.fold > summary { display:flex; align-items:center; gap:.6rem; list-style:none; cursor:pointer;
   margin:-1rem -1.25rem; padding:1rem 1.25rem; border-radius:12px; user-select:none; }
@@ -673,12 +724,26 @@ def page(body, refresh=None, live=False):
             f"<body><main>{head}{body}</main>{script}</body></html>").encode()
 
 
-def login_page(message=""):
+def login_page(message="", server=None, token=False):
+    """The sign-in screen. Paired with `server`, it takes a Basil Server
+    username and password; otherwise, or with `token` (the server couldn't be
+    reached), this Pi's token from config.yaml."""
     note = f"<div class='card err'>{html.escape(message)}</div>" if message else ""
+    if server and not token:
+        host = html.escape(server.split("://", 1)[-1].rstrip("/"))
+        return page(f"{note}"
+                    "<form class='card signin' method=post action='/login'>"
+                    "<input name=username placeholder='Username' "
+                    "autocomplete=username autofocus required aria-label=Username>"
+                    "<input type=password name=password placeholder='Password' "
+                    "autocomplete=current-password required aria-label=Password>"
+                    "<button>Sign in</button>"
+                    f"<p class=hint>Your Basil Server account, at {host}. "
+                    "Admins only.</p></form>")
     return page(f"{note}"
                 "<form class=card method=post action='/login'>"
-                "<input type=password name=token placeholder='Token' autofocus>"
-                "<button>Unlock</button></form>")
+                "<input type=password name=token placeholder='Token' autofocus "
+                "aria-label=Token><button>Unlock</button></form>")
 
 
 def restarting_page():
@@ -1025,8 +1090,17 @@ def main_page(cfg, token, message=None, error=None):
     # asks twice a second, so they still only change on a reload.
     # Last, folded, as on Basil Server's admin page. One shared token is the
     # only account this page has for now.
-    out.append(fold("account", "Account", "This Pi's token",
-                    "<dl><dt>Signed in with</dt><dd>the token in config.yaml</dd></dl>"
+    user = session_user(cfg, token)
+    if user:
+        who, how = html.escape(user["name"]), "Basil Server"
+        if user["name"] != user["username"]:
+            who += f" <span class=hint>· {html.escape(user['username'])}</span>"
+    else:
+        who, how = "this Pi's token", "the token in config.yaml"
+    out.append(fold("account", "Account",
+                    html.escape(user["name"]) if user else "This Pi's token",
+                    f"<dl><dt>Signed in as</dt><dd>{who}</dd>"
+                    f"<dt>With</dt><dd>{how}</dd></dl>"
                     "<form method=post action='/logout' class=row "
                     "style='margin-top:.75rem'><button class=secondary>"
                     "Sign out</button></form>"))
@@ -1050,8 +1124,17 @@ class Handler(BaseHTTPRequestHandler):
     # -- helpers
 
     def _authorized(self, supplied):
-        return bool(supplied) and hmac.compare_digest(supplied,
-                                                      self.cfg["token"])
+        """The token itself, or a Basil Server sign-in's session id."""
+        if not supplied:
+            return False
+        if hmac.compare_digest(supplied, self.cfg["token"]):
+            return True
+        return session_user(self.cfg, supplied) is not None
+
+    def _login(self, message="", code=401, token=False):
+        state = paired_state(self.cfg)
+        self._send(login_page(message, server=state and state["server"],
+                              token=token), code)
 
     def _cookie_token(self):
         raw = self.headers.get("Cookie")
@@ -1197,10 +1280,10 @@ class Handler(BaseHTTPRequestHandler):
         given = query.get("token", [""])[0]
         if path == "/" and given:
             # The token itself in the address signs in, then leaves it
-            if self._authorized(given):
+            if hmac.compare_digest(given, self.cfg["token"]):
                 self._redirect("/", cookie=given)
             else:
-                self._send(login_page("Wrong token."), 401)
+                self._login("Wrong token.")
             return
         setup = query.get("setup", [""])[0]
         if path == "/" and setup:
@@ -1212,11 +1295,11 @@ class Handler(BaseHTTPRequestHandler):
             if current and hmac.compare_digest(setup, current):
                 self._redirect("/", cookie=self.cfg["token"])
                 return
-            self._send(login_page("That sign-in link no longer works: this "
-                                  "Pi has paired, or restarted since."), 401)
+            self._login("That sign-in link no longer works: this Pi has "
+                        "paired, or restarted since.")
             return
         if not self._authorized(self._cookie_token()):
-            self._send(login_page(), 401)
+            self._login()
             return
         if path == "/state":
             self._send_state()
@@ -1250,14 +1333,32 @@ class Handler(BaseHTTPRequestHandler):
         token = form.get("token", [""])[0]
 
         if path == "/login":
-            if not self._authorized(token):
-                self._send(login_page("Wrong token."), 401)
+            state = paired_state(self.cfg)
+            username = form.get("username", [""])[0].strip()
+            if state is not None and username:
+                try:
+                    user = pairing.check_login(
+                        state, username, form.get("password", [""])[0])
+                except pairing.LoginRefused as e:
+                    self._login(str(e))
+                    return
+                except pairing.PairError as e:
+                    # The page has to work when the server doesn't: that is
+                    # when it's needed most. The token is the way in then.
+                    self._login(f"{e} Use this Pi's token instead.", code=503,
+                                token=True)
+                    return
+                self._redirect("/", cookie=start_session(user))
+                return
+            if not token or not hmac.compare_digest(token, self.cfg["token"]):
+                self._login("Wrong token.", token=True)
                 return
             self._redirect("/", cookie=token)
             return
 
         if path == "/logout":
             # Needs no token: forgetting the cookie can't hurt anyone
+            end_session(self._cookie_token())
             self.send_response(303)
             self.send_header("Location", "/")
             self.send_header("Content-Length", "0")
@@ -1275,7 +1376,7 @@ class Handler(BaseHTTPRequestHandler):
         # proves this request came from our own page.
         if not (self._authorized(self._cookie_token())
                 and self._authorized(token)):
-            self._send(login_page("Session expired."), 401)
+            self._login("Session expired.")
             return
 
         name = form.get("action", [""])[0]
