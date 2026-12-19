@@ -494,6 +494,9 @@ input[type=password], form.pair input { font:inherit; padding:.6rem; border-radi
               gap:calc(24 * var(--u)); color:var(--ink); text-align:center;
               font-size:calc(28 * var(--u)); line-height:1.2; overflow-wrap:anywhere; }
 .ind-title { font-weight:700; }
+.ind-qr { background:#fff; padding:calc(12 * var(--u)); border-radius:calc(8 * var(--u)); }
+.ind-qr i { display:block; width:calc(180 * var(--u)); height:calc(180 * var(--u));
+            background:repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / calc(30 * var(--u)) calc(30 * var(--u)); }
 .ind-badge { height:calc(44 * var(--u)); line-height:calc(44 * var(--u));
              padding:0 calc(20 * var(--u)); border-radius:calc(22 * var(--u));
              background:var(--ink); color:var(--badge-ink);
@@ -799,6 +802,9 @@ def indicator_inner(tap, now=None):
     if reticle:
         out.append("<div class=ind-reticle><i></i><i></i><i></i><i></i></div>")
     out.append(f"<div class=ind-status><div class=ind-title>{html.escape(title)}</div>")
+    if status == "unpaired" and screen.get("qr") and s["connected"] and s["online"]:
+        # A stand-in, not a real code: it points at this very page.
+        out.append("<div class=ind-qr title='A QR code to this page'><i></i></div>")
     if body:
         out.append(f"<div class=ind-body>{html.escape(body)}</div>")
     if badge:

@@ -65,7 +65,8 @@ def try_pairing(found, state_file, reader, display):
         pairing.pair(server, code, state_file)
     except pairing.PairError as e:
         print(f"  pairing failed: {e}", file=sys.stderr)
-        display.show_error("Pairing failed")
+        # Timed, so an unpaired Pi goes back to its Scan to Pair screen
+        display.show_notice("Pairing failed", "Try a new code", Status.ERROR)
         reader.beep("error")
         return
     print("  paired")
@@ -84,7 +85,7 @@ def wait_for_pairing(file_cfg, state_file):
     reader = open_scanner(s, b)
     reader.grab()
     reader.beep("ready")
-    display.show_error("Not paired")
+    display.show_unpaired(pairing.admin_url(file_cfg))
     display.mark_ready()
     print("Not paired: scan a pairing code from Basil Server's admin page, "
           "or enter one on this Pi's web admin page.")
@@ -96,7 +97,9 @@ def wait_for_pairing(file_cfg, state_file):
                 try_pairing(found, state_file, reader, display)
             else:
                 print(f"Scanned {barcode}, but this Pi isn't paired yet")
-                display.show_error("Not paired")
+                # The address again: the network may have come up since boot
+                display.show_unpaired(pairing.admin_url(file_cfg), now=False)
+                display.show_notice("Not paired", "Scan a pairing code", Status.ERROR)
                 reader.beep("rejected")
     except KeyboardInterrupt:
         pass

@@ -370,6 +370,18 @@ mqtt:
         - text_sensor.template.publish:
             id: scan_print_id
             state: !lambda 'return std::string(x["print_id"] | "");'
+        # Text to draw as a QR code ("" for none). Only the unpaired screen
+        # sends one: the Pi's web admin address, for a phone to open.
+        - text_sensor.template.publish:
+            id: scan_qr
+            state: !lambda 'return std::string(x["qr"] | "");'
+        - if:
+            condition:
+              lambda: 'return !id(scan_qr).state.empty();'
+            then:
+              - lvgl.qrcode.update:
+                  id: qr_code
+                  text: !lambda 'return id(scan_qr).state;'
         # How long the Pi will leave this screen up. 0 on screens that don't
         # time out, which is what hides the countdown bar.
         - lambda: 'id(result_ms) = x["timeout_ms"] | 0;'
@@ -556,6 +568,8 @@ text_sensor:
     id: scan_repeat_id
   - platform: template
     id: scan_print_id
+  - platform: template
+    id: scan_qr
 
 # --- Screen refresh logic ----------------------------------------------------
 script:
@@ -696,6 +710,8 @@ script:
 
           // Spinner belongs to the Starting Up screen only.
           show(id(boot_spinner), id(starting_up));
+          // Only the unpaired screen shows it; the branches below leave it be
+          show(id(qr_box), false);
 
           // Starting up: no live "ready" from the Pi since we booted. Its
           // retained availability/status can be stale in either direction
@@ -783,6 +799,7 @@ script:
           show(id(lbl_body), !body.empty());
           lv_label_set_text(id(lbl_badge), badge.c_str());
           show(id(stock_badge), !badge.empty());
+          show(id(qr_box), s == "unpaired" && !id(scan_qr).state.empty());
           lv_label_set_text(id(lbl_footer), "");
 
           // Only result screens time out; "scanning" sends 0 and gets no bar.
@@ -1285,6 +1302,26 @@ lvgl:
                         text_align: CENTER
                         text_color: ${color_text}
                         text_font: ${font_title}
+                    # The unpaired screen's QR code, on white with a quiet
+                    # zone so a phone camera can read it.
+                    - obj:
+                        id: qr_box
+                        hidden: true
+                        width: SIZE_CONTENT
+                        height: SIZE_CONTENT
+                        radius: 8
+                        bg_color: 0xFFFFFF
+                        bg_opa: COVER
+                        border_width: 0
+                        pad_all: ${qr_pad}
+                        scrollable: false
+                        widgets:
+                          - qrcode:
+                              id: qr_code
+                              size: ${qr_size}
+                              light_color: 0xFFFFFF
+                              dark_color: 0x000000
+                              text: "http://basil"
                     - spinner:
                         id: boot_spinner
                         width: ${tap_target}

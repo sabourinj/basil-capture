@@ -154,6 +154,34 @@ def _error(res):
     return message or f"Basil Server answered {res.status_code}"
 
 
+def admin_url(file_cfg):
+    """This Pi's web admin page, for the unpaired screen's QR code, or "" when
+    there is no page a phone could open."""
+    web = file_cfg.get("web_admin") or {}
+    if not web.get("token"):
+        return ""
+    host = str(web.get("host") or "0.0.0.0")
+    if host.startswith("127.") or host in ("localhost", "::1"):
+        return ""
+    if host in ("0.0.0.0", "::"):
+        host = lan_address()
+    return f"http://{host}:{int(web.get('port', 8088))}/"
+
+
+def lan_address():
+    """The address other devices reach this Pi at. Connecting a UDP socket
+    sends nothing; it only picks the interface the default route uses."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            address = s.getsockname()[0]
+        if not address.startswith("0."):
+            return address
+    except OSError:
+        pass
+    return socket.gethostname() + ".local"  # no network yet: mDNS
+
+
 def pair(server, code, path, name=None, session=requests):
     """Pairs with the server, saves the state and returns it. The device is
     called `name` on the server, or this Pi's hostname."""

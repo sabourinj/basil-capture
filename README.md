@@ -269,7 +269,8 @@ nano config.yaml           # scanner path and web admin token; see below
 
 **With Basil Server**, `config.yaml` needs only the `scanner` section and the
 `web_admin` token: delete the `grocy` and `mqtt` sections. Start the service
-(below) and it waits to be paired. On Basil Server's admin page open **Capture
+(below) and it waits to be paired: the Indicator says **Scan to Pair** and shows
+a QR code to this Pi's web admin page, for a phone. On Basil Server's admin page open **Capture
 devices**, press **Add a Capture**, and scan the QR code it shows with this Pi's
 scanner, or type the server's address and the code into the web admin page's
 **Basil Server** card (where you can also name it; a scanned code names it

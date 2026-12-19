@@ -247,3 +247,15 @@ class WebAdminTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminUrlTest(unittest.TestCase):
+    def test_the_page_a_phone_can_open(self):
+        self.assertEqual(pairing.admin_url({}), "")
+        cfg = {"web_admin": {"token": "x" * 10, "host": "192.168.1.5", "port": 8090}}
+        self.assertEqual(pairing.admin_url(cfg), "http://192.168.1.5:8090/")
+        cfg["web_admin"]["host"] = "127.0.0.1"
+        self.assertEqual(pairing.admin_url(cfg), "")
+        cfg["web_admin"]["host"] = "0.0.0.0"
+        self.assertTrue(pairing.admin_url(cfg).endswith(":8090/"))
+        self.assertNotIn("0.0.0.0", pairing.admin_url(cfg))

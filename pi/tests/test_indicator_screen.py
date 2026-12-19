@@ -80,5 +80,15 @@ class IndicatorScreenTest(unittest.TestCase):
         self.assertIn("Indicator: online", self.render())
 
 
+
+
+class UnpairedScreenTest(IndicatorScreenTest):
+    def test_scan_to_pair_shows_the_qr(self):
+        self.status(status="unpaired", title="Scan to Pair", body="192.168.1.5:8088",
+                    qr="http://192.168.1.5:8088/")
+        out = self.render()
+        self.assertIn("Scan to Pair", out)
+        self.assertIn("ind-qr", out)
+        self.assertNotIn("ind-pill", out)
 if __name__ == "__main__":
     unittest.main()

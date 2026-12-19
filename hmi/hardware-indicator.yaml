@@ -84,6 +84,9 @@ substitutions:
   # Countdown bar under the banner.
   countdown_h: "6"
 
+  qr_size: "180"
+  qr_pad: "12"
+
   # Scan-mode picker. Unlike everything else in this profile, these are read
   # by this screen's OWN files - mode-control-indicator.yaml (the pill on the
   # idle screen) and mode-indicator.yaml (the page it opens) - and not by the

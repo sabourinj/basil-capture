@@ -50,6 +50,7 @@ STATUS_NAMES = {
     "queued": "Queued for Grocy",
     "error": "Error",
     "offline": "Offline",
+    "unpaired": "Scan to Pair",
 }
 
 
