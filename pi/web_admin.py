@@ -48,6 +48,11 @@ try:
     from basil_capture.mqtt_tap import MqttTap
 except ImportError:                                     # pragma: no cover
     MqttTap = None
+# Pairing with Basil Server needs requests; without it the card says so.
+try:
+    from basil_capture import pairing
+except ImportError:                                     # pragma: no cover
+    pairing = None
 
 # Derive the repo from where this file lives, so the service works whatever
 # the checkout is called and whoever owns it - the unit file's paths and the
@@ -287,7 +292,90 @@ def do_restart(cfg):
     return f"Restarted {service}"
 
 
+def _restart_both(cfg, done):
+    """After pairing or unpairing: the scanner service restarts to run with
+    it, and this page, whose MQTT panel watches the same broker, follows."""
+    try:
+        do_restart(cfg)
+    except CommandError:
+        return done + " Restart the service to use it."
+    try:
+        do_restart_web(cfg)
+    except CommandError:
+        pass
+    return done
+
+
+def do_pair(cfg, form):
+    if pairing is None:
+        raise CommandError("Pairing needs the requests package: run setup.sh again.")
+    try:
+        server, code = pairing.parse_typed(form.get("server", [""])[0],
+                                           form.get("code", [""])[0])
+        state = pairing.pair(server, code, cfg["state_file"])
+    except pairing.PairError as e:
+        raise CommandError(str(e))
+    return _restart_both(cfg, f"Paired with {server} as "
+                              f"{state['config']['device']['name']}.")
+
+
+def do_unpair(cfg):
+    if pairing is None or pairing.load_state(cfg["state_file"]) is None:
+        raise CommandError("This Pi isn't paired.")
+    pairing.forget(cfg["state_file"])
+    return _restart_both(cfg, "Unpaired. Remove it on Basil Server's admin "
+                              "page too, which revokes its key.")
+
+
+def pairing_card(cfg, hidden):
+    """Whether this Pi is paired with Basil Server, and the form that pairs it."""
+    if pairing is None:
+        return ("<div class=card><h2>Basil Server</h2><p class=hint "
+                "style='margin:0'>Pairing needs the requests package.</p></div>")
+    state = pairing.load_state(cfg["state_file"])
+    form = (f"<form method=post action='/act' class=pair>{hidden}"
+            "<input type=hidden name=action value=pair>"
+            "<input name=server placeholder='http://192.168.1.10:9283' "
+            "aria-label='Basil Server address' spellcheck=false>"
+            "<input name=code placeholder='Pairing code' aria-label='Pairing code' "
+            "spellcheck=false autocomplete=off>"
+            "<button>{label}</button></form>")
+    if state is None:
+        return ("<div class=card><h2>Basil Server</h2>"
+                "<p class=hint style='margin-top:0'>Not paired. On Basil "
+                "Server's admin page, open Capture devices and Add a Capture, "
+                "then scan its QR code with this Pi's scanner, or type the "
+                "server's address and the code here.</p>"
+                + form.replace("{label}", "Pair") + "</div>")
+    config = state.get("config") or {}
+    broker = config.get("mqtt") or {}
+    rows = [("Server", state["server"]),
+            ("Device", f"{config.get('device', {}).get('name', '?')} "
+                       f"(#{state.get('device_id')})"),
+            ("Acts as", (config.get("user") or {}).get("username") or "?"),
+            ("Topics", f"{broker['topic_prefix']}/…" if broker else
+                       "no MQTT broker set on the server"),
+            ("Paired", state.get("paired_at") or "?")]
+    dl = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>"
+                 for k, v in rows)
+    return ("<div class=card><h2>Basil Server</h2>"
+            f"<dl>{dl}</dl>"
+            "<p class=hint>Settings for this Pi are changed on Basil Server's "
+            "admin page, under Capture devices. It picks them up within a "
+            "minute.</p>"
+            "<details><summary class=hint>Pair with another server</summary>"
+            + form.replace("{label}", "Pair") +
+            "</details><div class=row style='margin-top:.75rem'>"
+            f"<form method=post action='/act'>{hidden}"
+            "<input type=hidden name=action value=unpair>"
+            "<button class=secondary onclick=\"return confirm('Unpair this "
+            "Pi? It stops scanning into Basil until it pairs again.')\">"
+            "Unpair</button></form></div></div>")
+
+
 ACTIONS = {
+    "pair": lambda cfg, form: do_pair(cfg, form),
+    "unpair": lambda cfg, form: do_unpair(cfg),
     "restart_web": lambda cfg, form: do_restart_web(cfg),
     "pull": lambda cfg, form: do_pull(cfg),
     "restart": lambda cfg, form: do_restart(cfg),
@@ -350,7 +438,8 @@ a { color:#fff; }
 /* break-all, not break-word: a payload is one long JSON token with no
    spaces to break at, and it must not push the page sideways. */
 .evbody { word-break:break-all; margin-top:.1rem; }
-input[type=password] { font:inherit; padding:.6rem; border-radius:8px;
+details summary { cursor:pointer; margin:.5rem 0; }
+input[type=password], form.pair input { font:inherit; padding:.6rem; border-radius:8px;
                        border:0; flex:1 1 12rem; min-width:0; }
 /* The two logs share one card: a tab strip, and a panel that stays closed
    until it is asked for. Closed is the default on purpose - the service log
@@ -627,6 +716,7 @@ def main_page(cfg, token, message=None, error=None):
     out.append(capture_card(Handler.tap))
 
     hidden = f"<input type=hidden name=token value='{html.escape(token)}'>"
+    out.append(pairing_card(cfg, hidden))
     options = "".join(
         f"<option value='{html.escape(b)}'"
         f"{' selected' if b == st['branch'] else ''}>{html.escape(b)}"
@@ -924,7 +1014,8 @@ class Handler(BaseHTTPRequestHandler):
         # The restart answers from a process that is seconds from exiting,
         # so it lands on a page that waits rather than on one that will be
         # refused mid-restart.
-        target = "/?restarting=1" if name == "restart_web" and not error else "/"
+        restarting = name in ("restart_web", "pair", "unpair") and not error
+        target = "/?restarting=1" if restarting else "/"
         self._redirect(target, flash={"m": message, "e": error})
 
 
@@ -939,7 +1030,12 @@ def load_config(path):
                  "code the Pi runs.")
     # The scanner's own broker settings, reused as-is: one place to change
     # the password, and no chance of this page watching a different broker
-    # from the one the Pi talks to. `web_admin.mqtt: false` opts out.
+    # from the one the Pi talks to. Paired, those come from Basil Server.
+    # `web_admin.mqtt: false` opts out.
+    state_file = os.path.join(os.path.dirname(os.path.abspath(path)),
+                              "state", "device.json")
+    if pairing is not None:
+        whole = pairing.effective_config(whole, pairing.load_state(state_file))
     mqtt_cfg = whole.get("mqtt") or {}
     if not mqtt_cfg.get("host") or cfg.get("mqtt") is False:
         mqtt_cfg = None
@@ -949,6 +1045,7 @@ def load_config(path):
         "port": int(cfg.get("port", 8088)),
         "service": cfg.get("service", DEFAULT_SERVICE),
         "mqtt": mqtt_cfg,
+        "state_file": state_file,
     }
 
 

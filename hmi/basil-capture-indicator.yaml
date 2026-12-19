@@ -11,5 +11,13 @@
 # and what the display does goes in basil-hmi.yaml.
 # =============================================================================
 
+# For a second Capture, give its display that Pi's topic prefix (Basil
+# Server's admin page, Capture devices, Display) and a name of its own, here:
+#
+#   substitutions:
+#     topic_prefix: basil/fridge
+#     name: basil-capture-fridge
+#     friendly_name: Basil Capture Fridge
+
 packages:
   hmi: !include basil-hmi.yaml

@@ -94,8 +94,8 @@ class Status(Enum):
 
 class Display:
     def __init__(self, cfg, result_display_sec=5.0):
-        self.topic = cfg["status_topic"]
-        self.avail = cfg["availability_topic"]
+        self.topic = cfg.get("status_topic", "basil/capture/status")
+        self.avail = cfg.get("availability_topic", "basil/capture/availability")
         self.undo_topic = cfg.get("undo_topic", "basil/capture/undo")
         self.list_topic = cfg.get("list_topic", "basil/capture/shopping_list")
         self.setting_topic = cfg.get("result_sec_topic",
@@ -197,6 +197,8 @@ class Display:
         )
         if cfg.get("username"):
             self.client.username_pw_set(cfg["username"], cfg.get("password", ""))
+        if cfg.get("tls"):
+            self.client.tls_set()
 
         # LWT: broker publishes "offline" if the Pi drops unexpectedly.
         self.client.will_set(self.avail, "offline", qos=1, retain=True)

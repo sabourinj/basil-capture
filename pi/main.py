@@ -8,21 +8,101 @@ its Undo button (reverts the last scan in Grocy), a tap on its Add-to-list butto
 (puts the last scanned product on the Grocy shopping list) and a new
 result-screen time from its Settings slider. All are handled inside Display; see
 display.py.
+
+Paired with Basil Server, the Pi runs from the configuration the server hands
+out instead of config.yaml's grocy and mqtt sections; see pairing.py.
 """
 import argparse
+import os
 import sys
+import time
 
 import yaml
 
+from basil_capture import pairing
 from basil_capture.barcode_reader import BarcodeReader
 from basil_capture.grocy_client import GrocyClient, GrocyError
-from basil_capture.display import Display
+from basil_capture.display import Display, Status
 from basil_capture.scan_queue import ScanQueue, QueueFlusher
 
 
 def load_config(path):
-    with open(path) as f:
-        return yaml.safe_load(f)
+    try:
+        with open(path) as f:
+            return yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        # A Pi that pairs with Basil Server needs only its scanner settings
+        return {}
+
+
+class NoDisplay:
+    """Stands in for Display when there is no MQTT broker to reach one."""
+    result_sec = 5.0
+    scan_mode = "consume"
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def restart(reader=None, display=None):
+    """Starts this program over, to run with a new configuration."""
+    print("Restarting to use the new configuration...")
+    if reader is not None:
+        reader.ungrab()
+    if display is not None:
+        display.close()
+    sys.stdout.flush()
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
+def try_pairing(found, state_file, reader, display):
+    """Pairs with the server a scanned code names, then restarts. Returns only
+    if pairing failed."""
+    server, code = found
+    print(f"Pairing with {server}...")
+    display.show_notice("Pairing", "Contacting Basil Server", Status.SCANNING)
+    try:
+        pairing.pair(server, code, state_file)
+    except pairing.PairError as e:
+        print(f"  pairing failed: {e}", file=sys.stderr)
+        display.show_error("Pairing failed")
+        reader.beep("error")
+        return
+    print("  paired")
+    display.show_notice("Paired", "Restarting")
+    reader.beep("success")
+    time.sleep(1.5)
+    restart(reader, display)
+
+
+def wait_for_pairing(file_cfg, state_file):
+    """No configuration at all: read scans until one is a pairing code."""
+    s = file_cfg.get("scanner") or {}
+    b = dict(file_cfg.get("behavior") or {})
+    b.setdefault("scan_min_length", 4)
+    display = Display(file_cfg["mqtt"]) if (file_cfg.get("mqtt") or {}).get("host") else NoDisplay()
+    reader = open_scanner(s, b)
+    reader.grab()
+    reader.beep("ready")
+    display.show_error("Not paired")
+    display.mark_ready()
+    print("Not paired: scan a pairing code from Basil Server's admin page, "
+          "or enter one on this Pi's web admin page.")
+    try:
+        while True:
+            barcode = reader.read_scan()
+            found = pairing.parse_pair_scan(barcode)
+            if found:
+                try_pairing(found, state_file, reader, display)
+            else:
+                print(f"Scanned {barcode}, but this Pi isn't paired yet")
+                display.show_error("Not paired")
+                reader.beep("rejected")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        reader.ungrab()
+        display.close()
 
 
 def open_scanner(s, b):
@@ -50,10 +130,30 @@ def main():
                         help="path to config.yaml (default: ./config.yaml)")
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
+    file_cfg = load_config(args.config)
+    state_file = pairing.state_path(args.config)
+    state = pairing.load_state(state_file)
+    if state is not None:
+        # The server's latest, if it can be reached; the saved copy if not
+        try:
+            pairing.refresh_config(state, state_file)
+        except pairing.Unpaired as e:
+            print(f"Basil Server no longer knows this device ({e}): unpaired",
+                  file=sys.stderr)
+            pairing.forget(state_file)
+            state = None
+        except pairing.PairError as e:
+            print(f"Starting from the saved configuration: {e}", file=sys.stderr)
+    cfg = pairing.effective_config(file_cfg, state)
+    if not (cfg.get("grocy") or {}).get("api_key"):
+        wait_for_pairing(file_cfg, state_file)
+        return
+    if state is not None:
+        print(f"Paired with {state['server']} as device {state['device_id']}")
     g, s, b = cfg["grocy"], cfg["scanner"], cfg["behavior"]
 
-    display = Display(cfg["mqtt"], b.get("result_display_sec", 5.0))
+    display = (Display(cfg["mqtt"], b.get("result_display_sec", 5.0))
+               if (cfg.get("mqtt") or {}).get("host") else NoDisplay())
     grocy = GrocyClient(g["base_url"], g["api_key"], timeout=b["consume_timeout_sec"])
     try:
         reader = open_scanner(s, b)
@@ -158,6 +258,23 @@ def main():
     display.mark_ready()
     print("Scanner service started. Waiting for scans...")
 
+    # What the heartbeat tells Basil Server about this Pi
+    last = {"scan": None, "result": None}
+    started = time.monotonic()
+
+    def status():
+        return {"scanner_connected": True, "queue_depth": len(queue),
+                "last_scan": last["scan"], "last_result": last["result"],
+                "uptime_sec": int(time.monotonic() - started)}
+
+    beat = None
+    if state is not None:
+        beat = pairing.Heartbeat(state, state_file, status,
+                                 on_change=lambda: restart(reader, display),
+                                 on_unpaired=lambda: restart(reader, display))
+        beat.beat()  # the server sees this Pi online at once
+        beat.start()
+
     try:
         # The result screen is a WAIT, not a sleep. Scanning during it cuts the
         # screen short and processes the new item immediately.
@@ -172,15 +289,28 @@ def main():
         while pending is not None:
             barcode, pending = pending, None
             print(f"Scanned: {barcode}")
+            last["scan"] = time.strftime("%Y-%m-%d %H:%M:%S")
             # Read the mode per scan, like result_sec: a display can change it
             # between any two scans.
             mode = display.scan_mode
-            if reader.is_rejected(barcode):
+            found = pairing.parse_pair_scan(barcode)
+            if found and state is not None:
+                # Only the web admin page moves a paired Pi to another server,
+                # so a stray scan of someone's pairing code can't.
+                print("  a pairing code, but this Pi is already paired")
+                display.show_error("Already paired")
+                reader.beep("rejected")
+                last["result"] = "pairing code ignored"
+            elif found:
+                try_pairing(found, state_file, reader, display)
+                last["result"] = "pairing failed"
+            elif reader.is_rejected(barcode):
                 # e.g. a URL QR code. Never sent to Grocy, but still shown as an
                 # error so the scan doesn't look like it went unnoticed.
                 print("  rejected: matches reject_patterns", file=sys.stderr)
                 display.show_error("Not a product code")
                 reader.beep("rejected")
+                last["result"] = "rejected"
             elif mode == "inventory":
                 # Inventory books nothing at all: it says what the item is and
                 # offers the shopping list and a label. Nothing is queued when
@@ -192,8 +322,10 @@ def main():
                     print(f"  looked up {product} ({stock} in stock)")
                     display.show_found(product, stock, product_id=product_id)
                     reader.beep("success")
+                    last["result"] = "looked up"
                 except GrocyError as e:
                     print(f"  lookup failed: {e}", file=sys.stderr)
+                    last["result"] = "lookup failed"
                     reader.beep("server_error" if e.server_side else "error")
                     display.show_error(e.user_message)
             else:
@@ -225,6 +357,7 @@ def main():
                                          action=action, spoiled=spoiled,
                                          unit=amount)
                     reader.beep("success")
+                    last["result"] = title.lower()
                     # The item is booked, so a one-shot mode is spent: back
                     # to Consume before the next scan can inherit it.
                     display.reset_scan_mode()
@@ -233,6 +366,7 @@ def main():
                     flusher.poke()
                 except GrocyError as e:
                     print(f"  error: {e}", file=sys.stderr)
+                    last["result"] = "queued" if e.server_side else "error"
                     # Distinct tones: "Grocy said no to this item" vs "Grocy
                     # is unreachable, it's not the item's fault".
                     reader.beep("server_error" if e.server_side else "error")
@@ -267,6 +401,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if beat is not None:
+            beat.stop()
         flusher.stop()
         reader.ungrab()
         display.close()

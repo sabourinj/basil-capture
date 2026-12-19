@@ -96,6 +96,8 @@ class MqttTap:
         if self._cfg.get("username"):
             self.client.username_pw_set(self._cfg["username"],
                                         self._cfg.get("password", ""))
+        if self._cfg.get("tls"):
+            self.client.tls_set()
         self.client.on_connect = self._on_connect
         self.client.on_disconnect = self._on_disconnect
         self.client.on_message = self._on_message

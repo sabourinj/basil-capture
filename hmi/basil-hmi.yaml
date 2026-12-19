@@ -73,26 +73,32 @@ substitutions:
   # Pi booting at the same time as the display (e.g. after a power cut).
   startup_grace: 90s
 
+  # Every topic below hangs off this. It is the Pi's topic prefix: on Basil
+  # Server's admin page under Capture devices (Display shows it), and
+  # basil/capture for the first Capture and for a Pi run from config.yaml.
+  # A second Capture's display sets its own in basil-capture-indicator.yaml.
+  topic_prefix: basil/capture
+
   # Pi -> displays. Must match pi/config.yaml -> mqtt; these are also the
   # defaults the Pi uses when the keys are absent.
-  status_topic: basil/capture/status
-  pi_availability_topic: basil/capture/availability
+  status_topic: ${topic_prefix}/status
+  pi_availability_topic: ${topic_prefix}/availability
   # Pi -> displays, NOT retained: "my scanner is open". Ends Starting Up.
-  ready_topic: basil/capture/ready
+  ready_topic: ${topic_prefix}/ready
   # Pi -> displays, retained: the rows of the Recent page.
-  history_topic: basil/capture/history
+  history_topic: ${topic_prefix}/history
 
   # Displays -> Pi.
-  undo_topic: basil/capture/undo
-  list_topic: basil/capture/shopping_list
-  result_sec_topic: basil/capture/settings/result_sec
+  undo_topic: ${topic_prefix}/undo
+  list_topic: ${topic_prefix}/shopping_list
+  result_sec_topic: ${topic_prefix}/settings/result_sec
   # What a scan does: consume (default), opened, discard or inventory.
   # Retained, so the display and the Pi always agree on it.
-  scan_mode_topic: basil/capture/settings/scan_mode
+  scan_mode_topic: ${topic_prefix}/settings/scan_mode
   # Token a result screen sends back when +1 is tapped, asking the Pi for one
   # more of the same. Never retained: it is an action.
-  repeat_topic: basil/capture/repeat
-  print_topic: basil/capture/print_label
+  repeat_topic: ${topic_prefix}/repeat
+  print_topic: ${topic_prefix}/print_label
 
   # --- Basil brand palette ---------------------------------------------------
   # Taken from the app's theme (Basil/app/.../ui/theme/Color.kt), not chosen
