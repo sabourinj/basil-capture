@@ -113,5 +113,13 @@ class ScannerCardTest(unittest.TestCase):
         self.assertNotIn("Consume", out)
 
 
+class CreditTest(unittest.TestCase):
+    def test_every_page_ends_with_the_credit(self):
+        import web_admin
+        out = web_admin.page("<p>hi</p>").decode("utf-8")
+        self.assertIn("<footer class=credit>Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin</footer>", out)
+        self.assertLess(out.index("</main>"), out.index("<footer"))
+
+
 if __name__ == "__main__":
     unittest.main()

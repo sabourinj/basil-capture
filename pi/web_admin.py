@@ -449,6 +449,9 @@ ACTIONS = {
 
 # ------------------------------------------------------------------------- page
 
+# The credit line at the foot of every page, as in the Android app's About
+CREDIT = "Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin"
+
 STYLE = """
 :root { color-scheme: dark; }
 body { margin:0; padding:1.5rem; font:16px/1.5 system-ui,sans-serif;
@@ -493,6 +496,9 @@ form.picker { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;
 .err { background:#EF9A9A; color:#422939; }
 .warn { color:#FFCC80; }
 .hint { color:#D3D3D3; font-size:14px; margin:-.5rem 0 1rem; }
+/* The credit line, as in the Android app's About */
+.credit { max-width:40rem; margin:2rem auto 1rem; text-align:center;
+          color:#D3D3D3; font-size:13px; opacity:.8; }
 pre { background:#32202D; padding:.75rem; border-radius:8px; overflow:auto;
       font-size:12px; max-height:18rem; }
 /* flex:1 so it shares the login card's row with the Unlock button rather
@@ -723,7 +729,8 @@ def page(body, refresh=None, live=False):
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             f"{meta}"
             f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
-            f"<body><main>{head}{body}</main>{script}</body></html>").encode()
+            f"<body><main>{head}{body}</main>"
+            f"<footer class=credit>{CREDIT}</footer>{script}</body></html>").encode()
 
 
 def login_page(message="", server=None, token=False):
