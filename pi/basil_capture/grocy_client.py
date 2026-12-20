@@ -116,6 +116,7 @@ class GrocyClient:
             msg = self._err(r)
             raise GrocyError(msg, self._friendly_400(msg))
 
+        self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
                          server_side=True)
 
@@ -142,6 +143,7 @@ class GrocyClient:
             msg = self._err(r)
             raise GrocyError(msg, self._friendly_undo_400(msg))
 
+        self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
                          server_side=True)
 
@@ -187,6 +189,7 @@ class GrocyClient:
             # neither is server_side: retrying would give the same answer.
             raise GrocyError(msg, self._friendly_open_400(msg))
 
+        self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
                          server_side=True)
 
@@ -236,6 +239,7 @@ class GrocyClient:
         if r.status_code in (400, 404):
             raise GrocyError(f"HTTP {r.status_code}: {self._err(r)}",
                              "No label printer")
+        self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
                          server_side=True)
 
@@ -260,6 +264,7 @@ class GrocyClient:
         if r.status_code in (400, 404):
             raise GrocyError(f"HTTP {r.status_code}", "Unknown barcode")
 
+        self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
                          server_side=True)
 
@@ -298,6 +303,7 @@ class GrocyClient:
             msg = self._err(r)
             raise GrocyError(msg, msg[:40])
 
+        self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
                          server_side=True)
 
@@ -375,6 +381,14 @@ class GrocyClient:
             return float(raw)
         except (TypeError, ValueError):
             return None
+
+    @classmethod
+    def _raise_if_refused(cls, response):
+        """A 403: the device's user may not do this (Basil Server's module access,
+        or a grocy permission). Say so, rather than a bare "Error 403"; the
+        server's reason goes to the log."""
+        if response.status_code == 403:
+            raise GrocyError(cls._err(response), "Not allowed")
 
     @staticmethod
     def _err(response):

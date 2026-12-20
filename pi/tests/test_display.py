@@ -356,7 +356,7 @@ class UnpairedTest(DisplayTestCase):
         self.d.show_unpaired("http://192.168.1.50:8088/")
         st = self.status()
         self.assertEqual((st["status"], st["title"], st["body"], st["qr"]),
-                         ("unpaired", "Scan to Pair", "192.168.1.50:8088",
+                         ("unpaired", "Scan to Pair", "",
                           "http://192.168.1.50:8088/"))
         self.assertEqual(st["timeout_ms"], 0)
 
@@ -376,8 +376,8 @@ class UnpairedTest(DisplayTestCase):
         self.d.show_idle()
         self.assertEqual(self.status()["qr"], "")
 
-    def test_the_screen_shows_the_address_not_the_setup_token(self):
+    def test_the_setup_token_is_only_in_the_qr(self):
         self.d.show_unpaired("http://192.168.1.50:8088/?setup=secret")
         st = self.status()
-        self.assertEqual(st["body"], "192.168.1.50:8088")
+        self.assertEqual(st["body"], "")
         self.assertIn("setup=secret", st["qr"])
