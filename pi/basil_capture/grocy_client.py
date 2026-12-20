@@ -26,8 +26,13 @@ Added for the "add to shopping list" button:
   shows the button.
 
 Added for leftovers (Basil's Scan screen creates them, one product each,
-flagged with the `leftover` checkbox userfield on products):
-  GET    /userfields/products/{productId}  -> {"leftover": "1", ...}
+flagged as leftovers):
+  GET    /objects/products/{productId}     -> {"leftover": 1, ...} on Basil Server,
+                                              where the flag is the product's own
+                                              column (its migration 9003)
+  GET    /userfields/products/{productId}  -> {"leftover": "1", ...} on grocy,
+                                              which has no such column, so Basil
+                                              uses a `leftover` checkbox userfield
   DELETE /objects/products/{productId}     -> 204
   When a consume takes the last of a flagged product, the product is deleted
   quietly. That consume then offers no Undo (there is nothing left to put the
@@ -315,12 +320,22 @@ class GrocyClient:
         """
         pid = quote(str(product_id), safe="")
         try:
+            # Basil Server: the product's own leftover column
             with self._lock:
-                r = self.session.get(f"{self.base_url}/userfields/products/{pid}",
+                r = self.session.get(f"{self.base_url}/objects/products/{pid}",
                                      timeout=self.timeout)
-            if r.status_code != 200:
-                return False
-            flag = str((r.json() or {}).get("leftover") or "").strip().lower()
+            product = (r.json() or {}) if r.status_code == 200 else {}
+            if "leftover" in product:
+                flag = product.get("leftover")
+            else:
+                # grocy: the `leftover` userfield
+                with self._lock:
+                    r = self.session.get(f"{self.base_url}/userfields/products/{pid}",
+                                         timeout=self.timeout)
+                if r.status_code != 200:
+                    return False
+                flag = (r.json() or {}).get("leftover")
+            flag = str(flag or "").strip().lower()
             if flag not in ("1", "1.0", "true"):
                 return False
             with self._lock:

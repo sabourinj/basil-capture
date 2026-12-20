@@ -32,11 +32,14 @@ class Reply:
 
 
 class FakeGrocy:
-    """Answers a consume, the product lookup, its userfields and a delete."""
+    """Answers a consume, the product lookup, the product, its userfields and a
+    delete. grocy keeps the leftover flag in a userfield; Basil Server (basil=True)
+    in the product's own column, and has no such userfield."""
 
-    def __init__(self, leftover, stock):
+    def __init__(self, leftover, stock, basil=False):
         self.leftover = leftover
         self.stock = stock
+        self.basil = basil
         self.deleted = []
 
     def post(self, url, json=None, timeout=None):
@@ -44,7 +47,12 @@ class FakeGrocy:
 
     def get(self, url, timeout=None):
         if "/userfields/products/" in url:
-            return Reply(200, {"leftover": self.leftover})
+            return Reply(200, {} if self.basil else {"leftover": self.leftover})
+        if "/objects/products/" in url:
+            product = {"id": 7, "name": "Chili"}
+            if self.basil:
+                product["leftover"] = self.leftover
+            return Reply(200, product)
         return Reply(200, {"product": {"id": 7, "name": "Chili"},
                            "stock_amount": self.stock})
 
@@ -69,6 +77,18 @@ class LeftoverTest(unittest.TestCase):
 
     def test_other_products_are_kept(self):
         grocy = FakeGrocy(leftover=None, stock="0")
+        result = client(grocy).consume_by_barcode("123")
+        self.assertEqual(result, ("Chili", 1, 0.0, "tx1", "7"))
+        self.assertEqual(grocy.deleted, [])
+
+    def test_basil_servers_leftover_column(self):
+        grocy = FakeGrocy(leftover=1, stock="0", basil=True)
+        result = client(grocy).consume_by_barcode("grcy:p:7:abc")
+        self.assertEqual(result, ("Chili", 1, 0.0, None, None))
+        self.assertEqual(grocy.deleted, ["http://grocy/api/objects/products/7"])
+
+    def test_basil_server_product_that_isnt_a_leftover(self):
+        grocy = FakeGrocy(leftover=0, stock="0", basil=True)
         result = client(grocy).consume_by_barcode("123")
         self.assertEqual(result, ("Chili", 1, 0.0, "tx1", "7"))
         self.assertEqual(grocy.deleted, [])
