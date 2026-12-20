@@ -141,5 +141,49 @@ class TapTest(unittest.TestCase):
         self.assertEqual(self.tap.snapshot()["mode"], "opened")
 
 
+class ScreenStateTest(unittest.TestCase):
+    """The displays' backlights, from their screen topics."""
+
+    def test_says_nothing_until_a_display_does(self):
+        self.assertIsNone(MqttTap(CFG).snapshot()["screen_state"])
+
+    def test_the_indicator_topic_is_the_default_and_the_wildcard_hears_it(self):
+        tap = MqttTap(CFG)
+        self.assertEqual(tap.screen_topics, ["basil/capture/indicator/screen"])
+        self.assertEqual(tap.extra_subscriptions, [])
+        tap.record("basil/capture/indicator/screen", "asleep", retained=True)
+        self.assertEqual(tap.snapshot()["screen_state"], "asleep")
+        tap.record("basil/capture/indicator/screen", "awake")
+        self.assertEqual(tap.snapshot()["screen_state"], "awake")
+
+    def test_follows_a_second_captures_prefix(self):
+        tap = MqttTap({"host": "x", "status_topic": "basil/fridge/status"})
+        self.assertEqual(tap.screen_topics, ["basil/fridge/indicator/screen"])
+
+    def test_any_lit_display_counts_as_awake(self):
+        tap = MqttTap({**CFG, "display_screen_topics": [
+            "basil/capture/a/screen", "basil/capture/b/screen"]})
+        tap.record("basil/capture/a/screen", "asleep")
+        tap.record("basil/capture/b/screen", "awake")
+        self.assertEqual(tap.snapshot()["screen_state"], "awake")
+
+    def test_an_unknown_word_is_ignored(self):
+        tap = MqttTap(CFG)
+        tap.record("basil/capture/indicator/screen", "dozing")
+        self.assertIsNone(tap.snapshot()["screen_state"])
+
+    def test_a_topic_outside_the_prefix_is_subscribed_by_name(self):
+        tap = MqttTap({**CFG, "display_screen_topics": ["kitchen/screen"]})
+        self.assertEqual(tap.extra_subscriptions, ["kitchen/screen"])
+        subscribed = []
+
+        class Client:
+            def subscribe(self, topic, qos=0):
+                subscribed.append(topic)
+
+        tap._on_connect(Client(), None, {}, 0)
+        self.assertEqual(subscribed, ["basil/capture/#", "kitchen/screen"])
+
+
 if __name__ == "__main__":
     unittest.main()

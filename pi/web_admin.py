@@ -617,6 +617,10 @@ input[type=password], form.pair input { font:inherit; padding:.6rem; border-radi
 .ind-pill span { transform:translateX(calc(-14 * var(--u))); }
 .ind-pill svg { position:absolute; right:calc(14 * var(--u));
                 width:calc(32 * var(--u)); fill:#5D3A50; }
+/* The backlight is off: the screen under a shade, as Bulk's page draws it */
+.ind-dark { position:absolute; inset:0; background:#000; opacity:.88; }
+.ind-z { position:absolute; inset:0; display:flex; align-items:center;
+         justify-content:center; color:#D3D3D3; font-size:calc(36 * var(--u)); }
 """
 
 
@@ -842,6 +846,19 @@ def health_html(s):
             + (f"<ul class='notes {level}'>{items}</ul>" if items else ""))
 
 
+def screen_asleep(s):
+    """Whether the Indicator's backlight is off, as far as the broker knows.
+
+    Only on the display's own word ("asleep" on its screen topic): firmware
+    older than that topic never says, and its screen is shown as lit. A
+    display that is offline is offline, whatever it said before it went;
+    and with no broker the retained word is only a memory, so neither is
+    called asleep.
+    """
+    return (s.get("screen_state") == "asleep" and s["connected"]
+            and s.get("display") != "offline")
+
+
 def scanner_inner(tap):
     """What the scanner is doing, from the broker rather than from here.
 
@@ -872,8 +889,9 @@ def scanner_inner(tap):
     # it has none, and the Indicator shows no mode either.
     mode = ("&mdash; <span class=hint>· not paired</span>"
             if s["status"] == "unpaired" else dash(s["mode_name"]))
+    screen = "Asleep" if screen_asleep(s) else dash(s["status_name"])
     return (health_html(s) + f"<dl><dt>Mode</dt><dd>{mode}</dd>"
-            f"<dt>Screen</dt><dd>{dash(s['status_name'])}</dd>"
+            f"<dt>Screen</dt><dd>{screen}</dd>"
             f"<dt>Last item</dt><dd>{last}</dd></dl>")
 
 
@@ -911,8 +929,9 @@ def indicator_inner(tap, now=None):
 
     The same topics, the same decisions as refresh_screen in the firmware,
     so this is what the screen shows - not a picture of it: the Indicator
-    can't send one. Its other pages, its spinner and its backlight are
-    the firmware's own, and this can't see them.
+    can't send one. Its other pages and its spinner are the firmware's
+    own, and this can't see them. Its backlight it reports, and a dark
+    screen is drawn under a shade.
     """
     s = tap.snapshot()
     screen = s.get("screen") or {}
@@ -951,9 +970,11 @@ def indicator_inner(tap, now=None):
                 icons.append(ind_icon("print", 3))
 
     ink = ind_ink(bg)
+    asleep = screen_asleep(s)
     out = [f"<div class=ind style='--bg:{bg};--ink:{ink};"
            f"--badge-ink:{IND_BG if ink == '#FFFFFF' else '#FFFFFF'}' "
-           "role=img aria-label='The Indicator screen'>"
+           "role=img aria-label='The Indicator screen"
+           f"{', asleep' if asleep else ''}'>"
            "<div class=ind-head><span class=ind-brand>Basil"
            "<img src='/logo.png' alt=''></span>"
            f"{''.join(icons)}</div>"]
@@ -976,6 +997,8 @@ def indicator_inner(tap, now=None):
                    f"<svg viewBox='0 0 24 24'><path d='{IND_ICONS['caret']}'/></svg></div>")
     elif footer:
         out.append(f"<div class=ind-footer>{html.escape(footer)}</div>")
+    if asleep:
+        out.append("<div class=ind-dark></div><div class=ind-z>Asleep</div>")
     out.append("</div>")
     return "".join(out)
 
@@ -993,7 +1016,7 @@ def capture_card(tap):
     return (f"<div class='card scan'><h2>Status</h2>"
             f"<div id=scanner>{scanner_inner(tap)}</div>"
             f"<div id=indicator title='The Indicator&#39;s main screen, drawn "
-            "from the same messages. Its other pages and its backlight "
+            "from the same messages. Its other pages "
             f"aren&#39;t shown.'>{indicator_inner(tap)}</div></div>")
 
 

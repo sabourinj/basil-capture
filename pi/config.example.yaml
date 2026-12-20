@@ -63,6 +63,10 @@ mqtt:
   # connects. This is the default; list more if you run more than one display.
   # display_availability_topics:
   #   - "basil/capture/indicator/availability"   # SenseCAP Indicator D1
+  # Where the displays say whether their screen is lit ("awake"/"asleep"),
+  # for the web admin. This is the default; list one per display.
+  # display_screen_topics:
+  #   - "basil/capture/indicator/screen"         # SenseCAP Indicator D1
   # Back-channel topics (display -> Pi). These are the defaults; set them only
   # if you changed the matching substitution in the firmware.
   # undo_topic: "basil/capture/undo"

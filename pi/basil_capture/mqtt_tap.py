@@ -95,6 +95,19 @@ class MqttTap:
             self._cfg.get("display_availability_topics")
             or [self._cfg.get("indicator_availability_topic",
                               prefix + "/indicator/availability")])
+        # Whether each display's backlight is on: "awake" or "asleep",
+        # retained. Older firmware never sends it, and then the page carries
+        # on as if the screen were lit.
+        self.screen_topics = list(
+            self._cfg.get("display_screen_topics")
+            or [prefix + "/indicator/screen"])
+        # The wildcard hears both lists when they sit under the prefix, as
+        # the defaults do; a display configured elsewhere is subscribed to
+        # by name.
+        subtree = self.subscription[:-1]
+        self.extra_subscriptions = [
+            t for t in dict.fromkeys(self.display_topics + self.screen_topics)
+            if not t.startswith(subtree)]
 
         self.client = mqtt.Client(
             # Its own id - see the module docstring.
@@ -145,6 +158,8 @@ class MqttTap:
             # Re-subscribe on every connect: with a clean session the broker
             # forgets the subscription when we drop.
             client.subscribe(self.subscription, qos=1)
+            for topic in self.extra_subscriptions:
+                client.subscribe(topic, qos=1)
             with self._lock:
                 self._connected = True
                 self._error = None
@@ -261,6 +276,16 @@ class MqttTap:
             if display == "online":
                 break
 
+        # A display that is lit wins over one that is dark, as "online" does
+        # above; None until some display has said either.
+        screen_state = None
+        for topic in self.screen_topics:
+            said = payload(topic)
+            if said in ("awake", "asleep"):
+                screen_state = said
+                if said == "awake":
+                    break
+
         return {
             "connected": connected,
             "error": error,
@@ -268,6 +293,8 @@ class MqttTap:
             # badge, timeout_ms, the button ids and ts.
             "screen": status,
             "display": display,
+            # "awake", "asleep", or None when no display has said.
+            "screen_state": screen_state,
             "mode": mode,
             "mode_name": MODE_NAMES.get(mode or "", mode),
             "status": state,

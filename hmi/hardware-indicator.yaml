@@ -26,6 +26,10 @@ substitutions:
   # This display's own birth/LWT topic. The Pi answers it with a fresh
   # "ready" (display_availability_topics in pi/config.example.yaml).
   self_availability_topic: ${topic_prefix}/indicator/availability
+  # Where this display says whether its backlight is on, "awake" or "asleep"
+  # (retained), so the Pi's web admin can show it. Next to the availability
+  # topic; the Pi's display_screen_topics defaults to this one.
+  self_screen_topic: ${topic_prefix}/indicator/screen
   # The Indicator owns the result-screen time: it publishes its stored value
   # whenever the Pi comes online, so after a Pi restart its setting is the one
   # that wins. A second display on the same Pi would set this to "false" and
@@ -252,6 +256,13 @@ light:
     output: backlight_output
     default_transition_length: 0s
     restore_mode: ALWAYS_ON
+    # Each change goes out over MQTT (publish_screen_state, in basil-hmi.yaml).
+    # These fire on a change only: turning on a light that is already on does
+    # not, so every wake source can keep calling light.turn_on freely.
+    on_turn_on:
+      - script.execute: publish_screen_state
+    on_turn_off:
+      - script.execute: publish_screen_state
 
 output:
   - platform: ledc
