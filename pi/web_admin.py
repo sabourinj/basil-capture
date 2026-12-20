@@ -451,6 +451,10 @@ ACTIONS = {
 
 # The credit line at the foot of every page, as in the Android app's About
 CREDIT = "Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin"
+# Where Basil came from, under the credit on every page, as in the other apps
+ORIGIN = ("Grew from Basil v1, my 2010 hobby project, and "
+          "<a href='https://grocy.info' target=_blank rel=noopener>grocy</a>, "
+          "which revitalized it as this advanced version.")
 
 STYLE = """
 :root { color-scheme: dark; }
@@ -502,6 +506,8 @@ form.picker { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;
 .notes { margin:-.25rem 0 .75rem; padding-left:1.1rem; font-size:14px; color:#D3D3D3; }
 .notes.warn li { color:#FFCC80; } .notes li + li { margin-top:.2rem; }
 .hint { color:#D3D3D3; font-size:14px; margin:-.5rem 0 1rem; }
+/* A note under a list of details gets room of its own */
+dl + .hint { margin-top:.75rem; }
 /* The credit line, as in the Android app's About */
 .credit { max-width:40rem; margin:2rem auto 1rem; text-align:center;
           color:#D3D3D3; font-size:13px; opacity:.8; }
@@ -736,7 +742,7 @@ def page(body, refresh=None, live=False):
             f"{meta}"
             f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
             f"<body><main>{head}{body}</main>"
-            f"<footer class=credit>{CREDIT}</footer>{script}</body></html>").encode()
+            f"<footer class=credit>{CREDIT}<br>{ORIGIN}</footer>{script}</body></html>").encode()
 
 
 def login_page(message="", server=None, token=False):
