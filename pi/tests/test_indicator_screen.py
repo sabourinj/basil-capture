@@ -89,6 +89,54 @@ class IndicatorScreenTest(unittest.TestCase):
 
 
 
+    # -- the backlight, from basil/fridge/indicator/screen --------------------
+
+    def screen(self, word):
+        self.tap.record("basil/fridge/indicator/screen", word, retained=True)
+
+    def screen_row(self):
+        import re
+        import web_admin
+        return re.search(r"<dt>Screen</dt><dd>(.*?)</dd>",
+                         web_admin.scanner_inner(self.tap)).group(1)
+
+    def test_an_asleep_screen_is_shaded_and_says_so(self):
+        self.status(status="idle")
+        self.screen("asleep")
+        out = self.render()
+        self.assertIn("<div class=ind-dark></div><div class=ind-z>Asleep</div>", out)
+        self.assertIn("aria-label='The Indicator screen, asleep'", out)
+        self.assertIn("Ready to Scan", out)   # still drawn, under the shade
+        self.assertEqual(self.screen_row(), "Asleep")
+
+    def test_an_awake_screen_shows_what_it_shows(self):
+        self.status(status="idle")
+        self.screen("awake")
+        self.assertNotIn("ind-dark", self.render())
+        self.assertEqual(self.screen_row(), "Ready to scan")
+
+    def test_older_firmware_that_never_says_is_shown_lit(self):
+        self.status(status="idle")
+        self.assertNotIn("ind-dark", self.render())
+        self.assertEqual(self.screen_row(), "Ready to scan")
+
+    def test_an_offline_display_is_offline_not_asleep(self):
+        self.status(status="idle")
+        self.screen("asleep")
+        self.tap.record("basil/fridge/indicator/availability", "offline")
+        self.assertNotIn("ind-dark", self.render())
+        self.assertEqual(self.screen_row(), "Ready to scan")
+        import web_admin
+        self.assertIn("The Indicator is offline", web_admin.scanner_inner(self.tap))
+
+    def test_without_the_broker_the_last_word_is_not_trusted(self):
+        self.screen("asleep")
+        self.tap._connected = False
+        out = self.render()
+        self.assertNotIn("ind-dark", out)
+        self.assertIn("can&#x27;t reach server...", out)
+
+
 
 class UnpairedScreenTest(IndicatorScreenTest):
     def test_scan_to_pair_shows_the_qr(self):

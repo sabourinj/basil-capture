@@ -147,6 +147,10 @@ substitutions:
 #                              "ready" (display_availability_topics in
 #                              pi/config.example.yaml), so a new display needs
 #                              its topic listed there too.
+#   self_screen_topic          where this display says whether its screen is
+#                              lit ("awake"/"asleep", retained), for the Pi's
+#                              web admin (display_screen_topics in
+#                              pi/config.example.yaml).
 #   owns_result_sec            "true" on exactly one display. With two on one
 #                              Pi (two Indicators, say), the
 #                              result-time slider on either sets it for both,
@@ -285,6 +289,7 @@ mqtt:
         if (!id(broker_up)) ESP_LOGI("basil", "MQTT broker connected");
         id(broker_up) = true;
     - script.execute: refresh_screen
+    - script.execute: publish_screen_state
   on_disconnect:
     - lambda: |-
         if (id(broker_up)) ESP_LOGW("basil", "MQTT broker disconnected");
@@ -882,6 +887,24 @@ script:
                             topic: ${scan_mode_topic}
                             payload: "consume"
                             retain: true
+
+  # Tell the Pi's web admin whether the screen is lit: "awake" or "asleep" on
+  # ${self_screen_topic}, retained, so a page opened later still knows. The
+  # backlight's on_turn_on / on_turn_off (hardware-indicator.yaml) run this on
+  # every change, and on_connect runs it once more, because a change made
+  # while the broker was away - the backlight coming on at boot, for one - had
+  # nowhere to go. Nothing on the Pi acts on it; it is only shown.
+  - id: publish_screen_state
+    mode: queued
+    then:
+      - if:
+          condition:
+            mqtt.connected:
+          then:
+            - mqtt.publish:
+                topic: ${self_screen_topic}
+                payload: !lambda 'return id(backlight).remote_values.is_on() ? "awake" : "asleep";'
+                retain: true
 
   # A gust through the banner's sprig, as the app's header sends one when its
   # leaf is tapped: each leaf leans downwind and swings on its own, the gust
