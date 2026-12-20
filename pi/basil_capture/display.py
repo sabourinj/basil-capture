@@ -344,7 +344,7 @@ class Display:
         device = {
             "identifiers": [self._node_id],
             "name": "Basil Capture",
-            "model": "Barcode consume for Grocy",
+            "model": "Barcode consume for Basil",
             "manufacturer": "Basil",
         }
         avail = [{"topic": self.avail,
@@ -679,7 +679,7 @@ class Display:
             self._supersede()
             badge = "1 waiting" if depth == 1 else f"{depth} waiting"
             self._publish(Status.QUEUED, "Saved for later",
-                          "Can't reach Grocy", badge=badge,
+                          "Can't reach the server", badge=badge,
                           timeout_ms=self.result_ms)
 
     def show_notice(self, title, body, status=Status.SUCCESS):
