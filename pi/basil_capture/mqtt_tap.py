@@ -47,7 +47,7 @@ STATUS_NAMES = {
     "scanning": "Identifying product",
     "success": "Consumed",
     "found": "Looked up",
-    "queued": "Queued for Grocy",
+    "queued": "Queued for the server",
     "error": "Error",
     "offline": "Offline",
     "unpaired": "Scan to Pair",

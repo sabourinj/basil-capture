@@ -242,7 +242,7 @@ def main():
 
     def on_synced(count, left):
         item = "scan" if count == 1 else "scans"
-        print(f"Synced {count} queued {item} to Grocy ({left} left)")
+        print(f"Synced {count} queued {item} to the server ({left} left)")
         display.publish_queue_depth(left)
         display.show_notice("Synced", f"{count} queued {item}")
         reader.beep("success")

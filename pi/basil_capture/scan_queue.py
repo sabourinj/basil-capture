@@ -42,7 +42,7 @@ class ScanQueue:
         self._lock = threading.Lock()
         self._items = self._load()
         if self._items:
-            print(f"Scan queue: {len(self._items)} scan(s) waiting for Grocy")
+            print(f"Scan queue: {len(self._items)} scan(s) waiting for the server")
 
     def __len__(self):
         with self._lock:
