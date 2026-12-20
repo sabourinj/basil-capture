@@ -858,31 +858,11 @@ def scanner_inner(tap):
                 "section in config.yaml, so this page can't see what the "
                 "scanner is doing.</p>")
 
+    # The broker, the capture service (its MQTT birth and Last Will: the
+    # retained value the broker last heard, so a Pi that lost power reads
+    # "online" until the broker gives up on its keepalive), the queue and the
+    # Indicator are summed up in the health line and its reasons.
     s = tap.snapshot()
-    if s["error"]:
-        note = f" <span class=warn>· {html.escape(s['error'])}</span>"
-    elif not s["connected"]:
-        note = " <span class=warn>· connecting</span>"
-    else:
-        note = ""
-
-    # This is the capture service - the same one Service Control restarts -
-    # reported through its MQTT birth and Last Will rather than through
-    # systemd, because this page deliberately does not reach into it. Close
-    # enough to call it the service's status, with one caveat worth keeping
-    # in the tooltip: it is the retained value the broker last heard, so a Pi
-    # that lost power reads "online" until the broker gives up on its
-    # keepalive.
-    if s["available"] is None:
-        avail = "&mdash;"
-    elif s["online"]:
-        avail = "online"
-    else:
-        avail = "<span class=warn>offline</span>"
-
-    shown = s.get("display")
-    display = ("online" if shown == "online" else
-               "<span class=warn>offline</span>" if shown else "&mdash;")
     seen = ago(s["at"])
     last = dash(s["last"]) + (f" <span class=hint>· {html.escape(seen)}</span>"
                               if seen else "")
@@ -892,12 +872,7 @@ def scanner_inner(tap):
             if s["status"] == "unpaired" else dash(s["mode_name"]))
     return (health_html(s) + f"<dl><dt>Mode</dt><dd>{mode}</dd>"
             f"<dt>Screen</dt><dd>{dash(s['status_name'])}</dd>"
-            f"<dt>Last item</dt><dd>{last}</dd>"
-            f"<dt>Queued</dt><dd>{dash(s['queue'])}</dd>"
-            "<dt title='What the broker last heard from the capture "
-            "service: its birth message, or its Last Will if it dropped'>"
-            f"Service status</dt><dd>{avail}{note}</dd>"
-            f"<dt>Indicator</dt><dd>{display}</dd></dl>")
+            f"<dt>Last item</dt><dd>{last}</dd></dl>")
 
 
 # The Indicator's palette and its 480 x 480 layout, from hmi/basil-hmi.yaml

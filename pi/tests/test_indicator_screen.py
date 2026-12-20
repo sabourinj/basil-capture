@@ -72,14 +72,13 @@ class IndicatorScreenTest(unittest.TestCase):
         self.tap._connected = False
         self.assertIn("can&#x27;t reach server...", self.render())
 
-    def test_the_scanner_card_says_whether_the_indicator_is_up(self):
+    def test_the_scanner_card_says_when_the_indicator_is_down(self):
         import web_admin
         card = lambda: web_admin.scanner_inner(self.tap)
-        self.assertIn("<dt>Indicator</dt><dd>&mdash;", card())
+        self.assertNotIn("Indicator is offline", card())
         self.tap.record("basil/fridge/indicator/availability", "offline")
-        self.assertIn("<dt>Indicator</dt><dd><span class=warn>offline", card())
-        self.tap.record("basil/fridge/indicator/availability", "online")
-        self.assertIn("<dt>Indicator</dt><dd>online", card())
+        self.assertIn("The Indicator is offline. Scanning still works.", card())
+        self.assertNotIn("<dt>Indicator</dt>", card())
 
     def test_the_screen_sits_in_the_scanner_card(self):
         import web_admin
