@@ -451,10 +451,6 @@ ACTIONS = {
 
 # The credit line at the foot of every page, as in the Android app's About
 CREDIT = "Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin"
-# Where Basil came from, under the credit on every page, as in the other apps
-ORIGIN = ("Grew from Basil v1, my 2010 hobby project, and "
-          "<a href='https://grocy.info' target=_blank rel=noopener>grocy</a>, "
-          "which revitalized it as this advanced version.")
 
 STYLE = """
 :root { color-scheme: dark; }
@@ -742,7 +738,7 @@ def page(body, refresh=None, live=False):
             f"{meta}"
             f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
             f"<body><main>{head}{body}</main>"
-            f"<footer class=credit>{CREDIT}<br>{ORIGIN}</footer>{script}</body></html>").encode()
+            f"<footer class=credit>{CREDIT}</footer>{script}</body></html>").encode()
 
 
 def login_page(message="", server=None, token=False):
