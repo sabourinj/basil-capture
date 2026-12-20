@@ -159,8 +159,8 @@ class CreditTest(unittest.TestCase):
     def test_every_page_ends_with_the_credit(self):
         import web_admin
         out = web_admin.page("<p>hi</p>").decode("utf-8")
-        self.assertIn("<footer class=credit>Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin<br>", out)
-        self.assertIn("Grew from Basil v1, my 2010 hobby project", out)
+        self.assertIn("<footer class=credit>Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin</footer>", out)
+        self.assertNotIn("Grew from", out)
         self.assertLess(out.index("</main>"), out.index("<footer"))
 
 
