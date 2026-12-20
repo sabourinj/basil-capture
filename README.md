@@ -327,11 +327,15 @@ thing you were about to act on when they sat in a box of their own.
 
 The page also watches the scanner over MQTT, so it can say what the Pi is
 actually doing and not only what it is running: the current scan mode, the
-screen now showing, the last item, the offline queue, and **Service status** —
-the capture service as the broker sees it, through the birth and Last Will
-messages rather than through systemd, since this page deliberately doesn't
-reach into the service it can restart. A Pi that lost power still reads
-`online` until the broker gives up on its keepalive.
+screen now showing and the last item. Above them, one colored line sums up
+its health: **red** when scans aren't being captured (the capture service is
+offline, the broker can't be reached, or the Pi isn't paired), **amber** when
+it's capturing but something is off (Basil Server can't be reached, scans are
+queued, or the Indicator is offline), and **green** otherwise, with the
+reasons listed under it. The capture service is judged as the broker sees it,
+through the birth and Last Will messages rather than through systemd, since
+this page deliberately doesn't reach into the service it can restart. A Pi
+that lost power still reads as up until the broker gives up on its keepalive.
 
 **The two logs are tabs, and both start closed.** Opening one starts it
 following along; clicking it again closes it, and at most one is ever on

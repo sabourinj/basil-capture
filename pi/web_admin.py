@@ -451,6 +451,10 @@ ACTIONS = {
 
 # The credit line at the foot of every page, as in the Android app's About
 CREDIT = "Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin"
+# Where Basil came from, under the credit on every page, as in the other apps
+ORIGIN = ("Grew from Basil v1, my 2010 hobby project, and "
+          "<a href='https://grocy.info' target=_blank rel=noopener>grocy</a>, "
+          "which revitalized it as this advanced version.")
 
 STYLE = """
 :root { color-scheme: dark; }
@@ -495,7 +499,15 @@ form.picker { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;
 .msg { background:#A5D6A7; color:#422939; }
 .err { background:#EF9A9A; color:#422939; }
 .warn { color:#FFCC80; }
+/* The Status card's overall health, as on Basil Server's admin page */
+.health { display:flex; align-items:center; gap:.5rem; font-weight:600; margin:0 0 .75rem; }
+.health::before { content:''; flex:none; width:.75rem; height:.75rem; border-radius:50%; background:currentColor; }
+.health.ok { color:#A5D6A7; } .health.warn { color:#FFCC80; } .health.bad { color:#EF9A9A; }
+.notes { margin:-.25rem 0 .75rem; padding-left:1.1rem; font-size:14px; color:#D3D3D3; }
+.notes.warn li { color:#FFCC80; } .notes li + li { margin-top:.2rem; }
 .hint { color:#D3D3D3; font-size:14px; margin:-.5rem 0 1rem; }
+/* A note under a list of details gets room of its own */
+dl + .hint { margin-top:.75rem; }
 /* The credit line, as in the Android app's About */
 .credit { max-width:40rem; margin:2rem auto 1rem; text-align:center;
           color:#D3D3D3; font-size:13px; opacity:.8; }
@@ -730,7 +742,7 @@ def page(body, refresh=None, live=False):
             f"{meta}"
             f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
             f"<body><main>{head}{body}</main>"
-            f"<footer class=credit>{CREDIT}</footer>{script}</body></html>").encode()
+            f"<footer class=credit>{CREDIT}<br>{ORIGIN}</footer>{script}</body></html>").encode()
 
 
 def login_page(message="", server=None, token=False):
@@ -792,6 +804,48 @@ def ago(ts):
     return f"{secs // 3600}h ago"
 
 
+def health(s):
+    """One verdict for the whole Capture, as Basil Server's admin page gives:
+    ("ok" | "warn" | "bad", its label, the reasons).
+
+    Red is "scans aren't being captured": the capture service is down, the
+    broker can't be reached (so nothing gets through, and this page is blind),
+    or the Pi isn't paired. Amber is "capturing, but something is off": Basil
+    Server can't be reached, so scans wait in the queue; scans are queued at
+    all; the Indicator is offline (scanning still works, nothing shows it);
+    or the page is still waiting to hear from the broker or the service.
+    """
+    bad, warn = [], []
+    if s["error"]:
+        bad.append(f"Can't reach the MQTT broker: {s['error']}.")
+    elif not s["connected"]:
+        warn.append("Connecting to the MQTT broker.")
+    if s["available"] is not None and not s["online"]:
+        bad.append("The capture service is offline: scans aren't captured.")
+    elif s["available"] is None and s["connected"]:
+        warn.append("No word from the capture service yet.")
+    if s["status"] == "unpaired":
+        bad.append("Not paired with Basil Server.")
+    elif s["status"] == "offline":
+        warn.append("Can't reach Basil Server. Scans wait in the queue.")
+    if s["queue"]:
+        warn.append(f"{s['queue']} scan{'s' if s['queue'] != 1 else ''} "
+                    "queued, waiting for Basil Server.")
+    if s.get("display") and s["display"] != "online":
+        warn.append("The Indicator is offline. Scanning still works.")
+    level = "bad" if bad else "warn" if warn else "ok"
+    label = {"bad": "Needs attention", "warn": "Running, with a warning",
+             "ok": "Healthy"}[level]
+    return level, label, bad + warn
+
+
+def health_html(s):
+    level, label, reasons = health(s)
+    items = "".join(f"<li>{html.escape(r)}</li>" for r in reasons)
+    return (f"<div class='health {level}' role=status>{label}</div>"
+            + (f"<ul class='notes {level}'>{items}</ul>" if items else ""))
+
+
 def scanner_inner(tap):
     """What the scanner is doing, from the broker rather than from here.
 
@@ -804,36 +858,17 @@ def scanner_inner(tap):
     without a reload's git fetch and journalctl.
     """
     if tap is None:
-        return ("<strong>Scanner</strong>"
+        return ("<div class='health warn' role=status>Running, with a warning</div>"
+                "<strong>Scanner</strong>"
                 "<p class=hint style='margin:.5rem 0 0'>No <code>mqtt</code> "
                 "section in config.yaml, so this page can't see what the "
                 "scanner is doing.</p>")
 
+    # The broker, the capture service (its MQTT birth and Last Will: the
+    # retained value the broker last heard, so a Pi that lost power reads
+    # "online" until the broker gives up on its keepalive), the queue and the
+    # Indicator are summed up in the health line and its reasons.
     s = tap.snapshot()
-    if s["error"]:
-        note = f" <span class=warn>· {html.escape(s['error'])}</span>"
-    elif not s["connected"]:
-        note = " <span class=warn>· connecting</span>"
-    else:
-        note = ""
-
-    # This is the capture service - the same one Service Control restarts -
-    # reported through its MQTT birth and Last Will rather than through
-    # systemd, because this page deliberately does not reach into it. Close
-    # enough to call it the service's status, with one caveat worth keeping
-    # in the tooltip: it is the retained value the broker last heard, so a Pi
-    # that lost power reads "online" until the broker gives up on its
-    # keepalive.
-    if s["available"] is None:
-        avail = "&mdash;"
-    elif s["online"]:
-        avail = "online"
-    else:
-        avail = "<span class=warn>offline</span>"
-
-    shown = s.get("display")
-    display = ("online" if shown == "online" else
-               "<span class=warn>offline</span>" if shown else "&mdash;")
     seen = ago(s["at"])
     last = dash(s["last"]) + (f" <span class=hint>· {html.escape(seen)}</span>"
                               if seen else "")
@@ -841,14 +876,9 @@ def scanner_inner(tap):
     # it has none, and the Indicator shows no mode either.
     mode = ("&mdash; <span class=hint>· not paired</span>"
             if s["status"] == "unpaired" else dash(s["mode_name"]))
-    return (f"<dl><dt>Mode</dt><dd>{mode}</dd>"
+    return (health_html(s) + f"<dl><dt>Mode</dt><dd>{mode}</dd>"
             f"<dt>Screen</dt><dd>{dash(s['status_name'])}</dd>"
-            f"<dt>Last item</dt><dd>{last}</dd>"
-            f"<dt>Queued</dt><dd>{dash(s['queue'])}</dd>"
-            "<dt title='What the broker last heard from the capture "
-            "service: its birth message, or its Last Will if it dropped'>"
-            f"Service status</dt><dd>{avail}{note}</dd>"
-            f"<dt>Indicator</dt><dd>{display}</dd></dl>")
+            f"<dt>Last item</dt><dd>{last}</dd></dl>")
 
 
 # The Indicator's palette and its 480 x 480 layout, from hmi/basil-hmi.yaml

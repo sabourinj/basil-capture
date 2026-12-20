@@ -72,14 +72,13 @@ class IndicatorScreenTest(unittest.TestCase):
         self.tap._connected = False
         self.assertIn("can&#x27;t reach server...", self.render())
 
-    def test_the_scanner_card_says_whether_the_indicator_is_up(self):
+    def test_the_scanner_card_says_when_the_indicator_is_down(self):
         import web_admin
         card = lambda: web_admin.scanner_inner(self.tap)
-        self.assertIn("<dt>Indicator</dt><dd>&mdash;", card())
+        self.assertNotIn("Indicator is offline", card())
         self.tap.record("basil/fridge/indicator/availability", "offline")
-        self.assertIn("<dt>Indicator</dt><dd><span class=warn>offline", card())
-        self.tap.record("basil/fridge/indicator/availability", "online")
-        self.assertIn("<dt>Indicator</dt><dd>online", card())
+        self.assertIn("The Indicator is offline. Scanning still works.", card())
+        self.assertNotIn("<dt>Indicator</dt>", card())
 
     def test_the_screen_sits_in_the_scanner_card(self):
         import web_admin
@@ -113,11 +112,55 @@ class ScannerCardTest(unittest.TestCase):
         self.assertNotIn("Consume", out)
 
 
+class HealthTest(unittest.TestCase):
+    """The Status card's one colored line, from the broker, the service, the queue and the Indicator."""
+
+    def setUp(self):
+        import web_admin
+        self.web = web_admin
+        self.tap = MqttTap(CFG)
+        self.tap._connected = True
+        self.tap.record("basil/fridge/availability", "online")
+        self.tap.record("basil/fridge/indicator/availability", "online")
+        self.tap.record("basil/fridge/status", json.dumps({"status": "idle"}))
+
+    def level(self):
+        return self.web.health(self.tap.snapshot())[0]
+
+    def test_all_well_is_green(self):
+        self.assertEqual("ok", self.level())
+        self.assertIn("class='health ok' role=status>Healthy", self.web.scanner_inner(self.tap))
+
+    def test_a_queue_or_a_dark_indicator_is_amber(self):
+        self.tap.record("basil/fridge/indicator/availability", "offline")
+        self.assertEqual("warn", self.level())
+        self.tap.record("basil/fridge/indicator/availability", "online")
+        self.tap.record(self.tap.queue_topic, "3")
+        level, _, reasons = self.web.health(self.tap.snapshot())
+        self.assertEqual("warn", level)
+        self.assertIn("3 scans queued, waiting for Basil Server.", reasons)
+
+    def test_no_server_is_amber_and_scans_queue(self):
+        self.tap.record("basil/fridge/status", json.dumps({"status": "offline"}))
+        self.assertEqual("warn", self.level())
+
+    def test_service_down_unpaired_or_no_broker_is_red(self):
+        self.tap.record("basil/fridge/availability", "offline")
+        self.assertEqual("bad", self.level())
+        self.tap.record("basil/fridge/availability", "online")
+        self.tap.record("basil/fridge/status", json.dumps({"status": "unpaired"}))
+        self.assertEqual("bad", self.level())
+        self.tap.record("basil/fridge/status", json.dumps({"status": "idle"}))
+        self.tap._connected, self.tap._error = False, "refused"
+        self.assertEqual("bad", self.level())
+
+
 class CreditTest(unittest.TestCase):
     def test_every_page_ends_with_the_credit(self):
         import web_admin
         out = web_admin.page("<p>hi</p>").decode("utf-8")
-        self.assertIn("<footer class=credit>Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin</footer>", out)
+        self.assertIn("<footer class=credit>Developed with \u2764\ufe0f in Massachusetts by Justin Sabourin<br>", out)
+        self.assertIn("Grew from Basil v1, my 2010 hobby project", out)
         self.assertLess(out.index("</main>"), out.index("<footer"))
 
 
