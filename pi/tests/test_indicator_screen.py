@@ -113,6 +113,49 @@ class ScannerCardTest(unittest.TestCase):
         self.assertNotIn("Consume", out)
 
 
+class HealthTest(unittest.TestCase):
+    """The Status card's one colored line, from the broker, the service, the queue and the Indicator."""
+
+    def setUp(self):
+        import web_admin
+        self.web = web_admin
+        self.tap = MqttTap(CFG)
+        self.tap._connected = True
+        self.tap.record("basil/fridge/availability", "online")
+        self.tap.record("basil/fridge/indicator/availability", "online")
+        self.tap.record("basil/fridge/status", json.dumps({"status": "idle"}))
+
+    def level(self):
+        return self.web.health(self.tap.snapshot())[0]
+
+    def test_all_well_is_green(self):
+        self.assertEqual("ok", self.level())
+        self.assertIn("class='health ok' role=status>Healthy", self.web.scanner_inner(self.tap))
+
+    def test_a_queue_or_a_dark_indicator_is_amber(self):
+        self.tap.record("basil/fridge/indicator/availability", "offline")
+        self.assertEqual("warn", self.level())
+        self.tap.record("basil/fridge/indicator/availability", "online")
+        self.tap.record(self.tap.queue_topic, "3")
+        level, _, reasons = self.web.health(self.tap.snapshot())
+        self.assertEqual("warn", level)
+        self.assertIn("3 scans queued, waiting for Basil Server.", reasons)
+
+    def test_no_server_is_amber_and_scans_queue(self):
+        self.tap.record("basil/fridge/status", json.dumps({"status": "offline"}))
+        self.assertEqual("warn", self.level())
+
+    def test_service_down_unpaired_or_no_broker_is_red(self):
+        self.tap.record("basil/fridge/availability", "offline")
+        self.assertEqual("bad", self.level())
+        self.tap.record("basil/fridge/availability", "online")
+        self.tap.record("basil/fridge/status", json.dumps({"status": "unpaired"}))
+        self.assertEqual("bad", self.level())
+        self.tap.record("basil/fridge/status", json.dumps({"status": "idle"}))
+        self.tap._connected, self.tap._error = False, "refused"
+        self.assertEqual("bad", self.level())
+
+
 class CreditTest(unittest.TestCase):
     def test_every_page_ends_with_the_credit(self):
         import web_admin
