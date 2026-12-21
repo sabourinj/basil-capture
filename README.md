@@ -5,9 +5,13 @@
   </picture>
 </h1>
 
-### *Scan an item as you use it up, and a screen by the bin shows what happened.*
+### *Scan the barcode before you toss it, and a screen by the bin shows what happened.*
 
 Part of [Basil](https://github.com/sabourinj/Basil): [Android](https://github.com/sabourinj/basil-android) · [Web](https://github.com/sabourinj/basil-web) · [Server](https://github.com/sabourinj/basil-server) · **Capture** · [Bulk](https://github.com/sabourinj/basil-bulk)
+
+**Anyone in the house keeps the count right, with nothing to learn**: no app, no
+sign-in, no menus. The only rule is *scan the barcode before you toss it*. The
+scanner sits by the bin, the item comes off the inventory, and the screen says so.
 
 Quick-capture barcode consumption for [Grocy](https://grocy.info/). Scan an item
 on a Raspberry Pi with a USB barcode scanner, automatically **consume** it from
