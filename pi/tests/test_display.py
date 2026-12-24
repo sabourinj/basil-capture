@@ -15,7 +15,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import basil_capture.display as display_module  # noqa: E402
-from basil_capture.display import Display, HISTORY_LEN, Status  # noqa: E402
+from basil_capture.display import Display, HISTORY_LEN, Status, fold_ascii  # noqa: E402
 
 STATUS_TOPIC = "basil/capture/status"
 CFG = {"host": "unused", "status_topic": STATUS_TOPIC,
@@ -77,6 +77,44 @@ class DisplayTestCase(unittest.TestCase):
     def scan(self, product, barcode, tid, **kw):
         self.d.show_scanning(barcode)
         self.d.show_success(product, 1, undo_id=tid, barcode=barcode, **kw)
+
+
+class FoldAsciiTest(unittest.TestCase):
+    """The Indicator's fonts are ASCII only; anything else drew as a box (Basil#14)."""
+
+    def test_marks_with_no_plain_form_are_dropped(self):
+        self.assertEqual(fold_ascii("Heinz\u00ae Tomato Ketchup"), "Heinz Tomato Ketchup")
+        self.assertEqual(fold_ascii("Coke \u2122 Zero"), "Coke Zero")
+        self.assertEqual(fold_ascii("Spicy \U0001f336\ufe0f Chips"), "Spicy Chips")
+
+    def test_accents_come_off_the_letter(self):
+        self.assertEqual(fold_ascii("Jalape\u00f1o H\u00e4agen Cr\u00e8me br\u00fbl\u00e9e"),
+                         "Jalapeno Haagen Creme brulee")
+        self.assertEqual(fold_ascii("Stra\u00dfe \u00d8rsted"), "Strasse Orsted")
+
+    def test_typographic_punctuation_becomes_plain(self):
+        self.assertEqual(fold_ascii("Ben & Jerry\u2019s \u201cPhish Food\u201d \u2013 16 oz\u2026"),
+                         'Ben & Jerry\'s "Phish Food" - 16 oz...')
+        self.assertEqual(fold_ascii("\u00bd gallon"), "1/2 gallon")
+
+    def test_line_breaks_stay_and_no_space_is_left_hanging(self):
+        self.assertEqual(fold_ascii("Brand \u00ae\nx 3"), "Brand\nx 3")
+
+    def test_plain_text_is_untouched(self):
+        for text in ("", "Milk 2% (1 gal)", "Milk\nx 2"):
+            self.assertEqual(fold_ascii(text), text)
+
+
+class FoldedScreensTest(DisplayTestCase):
+    def test_a_result_screen_draws_ascii_but_keeps_the_real_name_for_home_assistant(self):
+        self.scan("Heinz\u00ae Ketchup", "123", "t1")
+        shown = self.status()
+        self.assertEqual(shown["body"], "Heinz Ketchup")
+        self.assertEqual(shown["product"], "Heinz\u00ae Ketchup")
+
+    def test_recent_names_are_folded_too(self):
+        self.scan("Jalape\u00f1os", "123", "t1")
+        self.assertEqual(self.history()[0]["name"], "Jalapenos")
 
 
 class IdleWordingTest(DisplayTestCase):

@@ -32,8 +32,10 @@ counter, the undo offer, the post-undo hold) is guarded by one lock so a new
 scan and an undo that finishes at the same moment can't publish out of order.
 """
 import json
+import re
 import threading
 import time
+import unicodedata
 from enum import Enum
 
 import paho.mqtt.client as mqtt
@@ -74,6 +76,43 @@ _IDLE_TEXT = {
     "discard": ("Ready", "Scan to discard", "Discard mode"),
     "inventory": ("Ready", "Scan to look up", "Inventory mode"),
 }
+
+
+# The Indicator's fonts carry printable ASCII and nothing else: any other
+# character draws as a box (Basil#14, a ® in a product name). Product names
+# come from Grocy as typed, so everything the screens draw is folded to
+# ASCII here first: accents come off the letter (Jalapeño -> Jalapeno),
+# typographic punctuation becomes its plain form, and what has no plain form
+# (® ™ ©, emoji, other alphabets) is dropped. The `product` field is left as
+# it is, since Home Assistant can show any character.
+#
+# Applied before NFKD, which would otherwise turn ™ into "TM" and leave the
+# letters below (ß, æ, ø ...) with no ASCII form at all.
+_FOLD = str.maketrans({
+    "\u2018": "'", "\u2019": "'", "\u201a": "'", "\u201b": "'", "\u2032": "'",
+    "\u201c": '"', "\u201d": '"', "\u201e": '"', "\u201f": '"', "\u2033": '"',
+    "\u00ab": '"', "\u00bb": '"',
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-",
+    "\u2015": "-", "\u2212": "-",
+    "\u2026": "...", "\u2044": "/", "\u00d7": "x", "\u00b7": "-", "\u2022": "-",
+    "\u00df": "ss", "\u00e6": "ae", "\u00c6": "AE", "\u0153": "oe", "\u0152": "OE",
+    "\u00f8": "o", "\u00d8": "O", "\u0142": "l", "\u0141": "L", "\u0111": "d",
+    "\u0110": "D", "\u00f0": "d", "\u00d0": "D", "\u00fe": "th", "\u00de": "Th",
+    "\u00ae": "", "\u2122": "", "\u00a9": "", "\u2120": "",
+})
+
+
+def fold_ascii(text):
+    """`text` as the Indicator can draw it: printable ASCII, line breaks kept."""
+    if not text:
+        return text
+    # Again after NFKD, for what it makes: ½ becomes 1, a fraction slash, 2
+    text = unicodedata.normalize("NFKD", str(text).translate(_FOLD)).translate(_FOLD)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = text.encode("ascii", "ignore").decode("ascii")
+    # A dropped character can leave two spaces, or one at a line's end
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return "\n".join(line.strip(" \t") for line in text.split("\n"))
 
 
 class Status(Enum):
@@ -285,7 +324,7 @@ class Display:
 
     def _remember_locked(self, tid, product):
         """Put a transaction at the top of the Recent list."""
-        self._history = ([{"id": str(tid), "name": product}] +
+        self._history = ([{"id": str(tid), "name": fold_ascii(product)}] +
                          [h for h in self._history if h["id"] != str(tid)])
         del self._history[HISTORY_LEN:]
         self._publish_history_locked()
@@ -492,9 +531,10 @@ class Display:
         self._status = status
         payload = json.dumps({
             "status": status.value,
-            "title": title,
-            "body": body,
-            "badge": badge,
+            # What the screens draw, folded to what their fonts can (see _FOLD)
+            "title": fold_ascii(title),
+            "body": fold_ascii(body),
+            "badge": fold_ascii(badge),
             "timeout_ms": timeout_ms,
             "undo_id": undo_id,
             "list_id": list_id,
