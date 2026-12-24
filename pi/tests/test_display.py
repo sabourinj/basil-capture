@@ -236,6 +236,36 @@ class RepeatTest(DisplayTestCase):
         self.d._handle_repeat("not-a-token")
         self.assertEqual(self.calls, [])
 
+    def test_a_used_up_label_says_so_on_plus_one(self):
+        def used_up(*a):
+            e = Exception("That item isn't in stock any more")
+            e.user_message, e.title = "Milk", "Already used"
+            raise e
+        self.d.set_repeat_handler(used_up)
+        self.d._handle_repeat(self.status()["repeat_id"])
+        self.assertEqual(self.status()["title"], "Already used")
+        self.assertEqual(self.status()["body"], "Milk")
+
+    def test_other_plus_one_failures_still_say_not_added(self):
+        def refused(*a):
+            raise Exception("no")
+        self.d.set_repeat_handler(refused)
+        self.d._handle_repeat(self.status()["repeat_id"])
+        self.assertEqual(self.status()["title"], "Not added")
+
+
+class ErrorScreenTest(DisplayTestCase):
+    def test_plain_errors_are_titled_error(self):
+        self.d.show_error("Unknown barcode")
+        self.assertEqual(self.status()["title"], "Error")
+        self.assertEqual(self.status()["body"], "Unknown barcode")
+
+    def test_an_error_can_carry_its_own_title(self):
+        self.d.show_error("Chicken soup", title="Already used")
+        self.assertEqual(self.status()["status"], "error")
+        self.assertEqual(self.status()["title"], "Already used")
+        self.assertEqual(self.status()["body"], "Chicken soup")
+
 
 class UndoTest(DisplayTestCase):
     def setUp(self):
