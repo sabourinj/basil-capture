@@ -375,7 +375,7 @@ def main():
                     # is unreachable, it's not the item's fault".
                     reader.beep("server_error" if e.server_side else "error")
                     if not e.server_side:
-                        display.show_error(e.user_message)
+                        display.show_error(e.user_message, title=e.title)
                     else:
                         # The item left the shelf whether or not the server
                         # heard about it. Keep the scan instead of dropping it.

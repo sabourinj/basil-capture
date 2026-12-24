@@ -38,6 +38,13 @@ flagged as leftovers):
   quietly. That consume then offers no Undo (there is nothing left to put the
   stock back on) and no "add to shopping list" (nobody buys leftovers).
 
+Added for a label whose stock is gone (a grocycode printed for one stock entry,
+scanned after that entry was used up or removed): Basil Server refuses with
+"That item isn't in stock any more: it was used up or removed". That is too
+long for a result screen, and cutting it at a fixed length left "...it wa", so
+it is shown as the title "Already used" over the item's name instead. The name
+comes from the same by-barcode GET, which resolves a grocycode to its product.
+
 Thread safety: the undo runs on an MQTT worker thread while the main loop may be
 consuming, and requests.Session isn't documented as thread-safe, so every HTTP
 call goes through one lock.
@@ -52,15 +59,47 @@ import requests
 class GrocyError(Exception):
     """Raised on a 400 or network failure. `.user_message` is display-safe.
 
+    `.title` is the screen's title for this error, or None for plain "Error".
+    A refusal that is an answer in itself ("Already used") puts it there, so
+    the body can carry the item's name.
+
     `.server_side` is True when Grocy couldn't be reached or failed itself
     (timeout, network, non-400 status) rather than refusing the request (400:
     unknown barcode, out of stock). The scanner beeps differently for each, so
     "try again later" never sounds like "this item is wrong".
     """
-    def __init__(self, message, user_message=None, server_side=False):
+    def __init__(self, message, user_message=None, server_side=False,
+                 title=None):
         super().__init__(message)
         self.user_message = user_message or message
         self.server_side = server_side
+        self.title = title
+
+
+# The most of a server's own sentence a result screen shows. The body label
+# wraps, so this is about how many lines fit (about three at 28 px on the
+# Indicator's 480 px panel), not one line's width.
+SCREEN_TEXT_MAX = 60
+
+
+def shorten(text, limit=SCREEN_TEXT_MAX):
+    """[text] if it fits in [limit], else cut at a word and marked "...".
+
+    A cut at a fixed character count can end mid-word ("it wa"), which reads
+    as a fault rather than as a long message.
+    """
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 3].rstrip()
+    if " " in cut:
+        cut = cut[:cut.rindex(" ")]
+    return cut.rstrip(" ,;:-") + "..."
+
+
+def is_used_up(msg):
+    """True for Basil Server's refusal of a label whose stock entry is gone."""
+    return "used up or removed" in (msg or "").lower()
 
 
 class GrocyClient:
@@ -119,6 +158,8 @@ class GrocyClient:
 
         if r.status_code == 400:
             msg = self._err(r)
+            if is_used_up(msg):
+                raise self._used_up(msg, self._name_or_none(barcode))
             raise GrocyError(msg, self._friendly_400(msg))
 
         self._raise_if_refused(r)
@@ -192,6 +233,8 @@ class GrocyClient:
             # Grocy refuses an open when the product doesn't track opened
             # state or has nothing in stock. Both are about this item, so
             # neither is server_side: retrying would give the same answer.
+            if is_used_up(msg):
+                raise self._used_up(msg, name)
             raise GrocyError(msg, self._friendly_open_400(msg))
 
         self._raise_if_refused(r)
@@ -280,7 +323,7 @@ class GrocyClient:
             return "None in stock"
         if "opened" in low or "tare" in low:
             return "Can't be opened"
-        return (msg or "Couldn't open")[:40]
+        return shorten(msg or "Couldn't open")
 
     def add_to_shopping_list(self, product_id, list_id=1, amount=1):
         """POST /stock/shoppinglist/add-product - put a product on a list.
@@ -306,7 +349,7 @@ class GrocyClient:
 
         if r.status_code == 400:
             msg = self._err(r)
-            raise GrocyError(msg, msg[:40])
+            raise GrocyError(msg, shorten(msg))
 
         self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
@@ -413,17 +456,40 @@ class GrocyClient:
             return "Bad request"
 
     @staticmethod
+    def _used_up(msg, name):
+        """The error for a label whose stock entry was used up or removed.
+
+        Not server_side: the server answered, and scanning it again would get
+        the same answer, so it is never queued for a retry.
+        """
+        body = shorten(name) if name else "It was used up or removed"
+        return GrocyError(msg, body, title="Already used")
+
+    def _name_or_none(self, barcode):
+        """The product's name for [barcode], or None if the lookup fails.
+
+        Only for decorating an error that has already happened, so a failed
+        lookup must not replace it with a different one.
+        """
+        try:
+            data = self._fetch_by_barcode(barcode)
+        except GrocyError:
+            return None
+        product = (data.get("product") or {}) if isinstance(data, dict) else {}
+        return product.get("name") or None
+
+    @staticmethod
     def _friendly_400(msg):
         low = msg.lower()
         if "amount" in low and "stock" in low:
             return "Out of stock"
         if "not existing" in low or "no product" in low:
             return "Unknown barcode"
-        return msg[:40]
+        return shorten(msg)
 
     @staticmethod
     def _friendly_undo_400(msg):
         low = msg.lower()
         if "undone" in low:
             return "Already undone"
-        return msg[:40]
+        return shorten(msg)

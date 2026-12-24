@@ -702,10 +702,11 @@ class Display:
         remaining = int(remaining) if remaining == int(remaining) else remaining
         return f"{remaining} remaining"
 
-    def show_error(self, message):
+    def show_error(self, message, title=None):
+        """An error screen: [title] (plain "Error" if None) over [message]."""
         with self._lock:
             self._supersede()
-            self._publish(Status.ERROR, "Error", message,
+            self._publish(Status.ERROR, title or "Error", message,
                           timeout_ms=self.result_ms)
 
     def show_queued(self, depth):
@@ -895,6 +896,7 @@ class Display:
             title = self._title
 
         error = None
+        error_title = "Not added"
         result = None
         handler = self._repeat_handler
         if handler is None:
@@ -904,6 +906,8 @@ class Display:
                 result = handler(barcode, action, spoiled, unit)
             except Exception as e:
                 error = getattr(e, "user_message", None) or "Couldn't add one"
+                # "Already used" says why on its own; the body is the name.
+                error_title = getattr(e, "title", None) or error_title
                 print(f"Repeat failed for {barcode}: {e}")
 
         with self._lock:
@@ -913,7 +917,7 @@ class Display:
                 # and is logged, but showing it now would clobber that scan.
                 return
             if error:
-                self._show_timed_locked(Status.ERROR, "Not added", error, gen)
+                self._show_timed_locked(Status.ERROR, error_title, error, gen)
                 return
             _, consumed, remaining, tid, _ = result
             self._total += consumed
