@@ -377,12 +377,35 @@ def do_unpair(cfg):
                               "page too, which revokes its key.")
 
 
+# The cards' title icons, as on Basil Server's admin page: its own for Status
+# and Account, and Material's in the same style for the cards only Capture
+# has. Drawn once (SPRITE) and used by each <h2> (hi()).
+ICONS = {
+    "status": "M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z",
+    "server": "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z",
+    "branch": "M14 4l2.29 2.29-2.88 2.88 1.42 1.42 2.88-2.88L20 10V4zm-4 0H4v6l2.29-2.29 4.71 4.7V20h2v-8.41l-5.29-5.3z",
+    "service": "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z",
+    "logs": "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z",
+    "account": "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z",
+}
+SPRITE = ("<svg width=0 height=0 style='position:absolute' aria-hidden=true>"
+          + "".join(f"<symbol id=i-{k} viewBox='0 0 24 24'><path d='{d}'/></symbol>"
+                    for k, d in ICONS.items())
+          + "</svg>")
+
+
+def hi(name):
+    """A card title's icon, from SPRITE; nothing for a name it hasn't."""
+    return (f"<svg class=hi aria-hidden=true><use href='#i-{name}'/></svg>"
+            if name in ICONS else "")
+
+
 def fold(key, title, summary, body, open_=False):
     """A card that folds to its heading, as on Basil Server's admin page. The
     page remembers which are open (POLL_JS); `open_` is the default before
-    anything is remembered."""
+    anything is remembered. Its icon is the one ICONS has for `key`."""
     return (f"<details class='card fold' data-fold={key}{' open' if open_ else ''}>"
-            f"<summary><h2>{html.escape(title)}</h2>"
+            f"<summary><h2>{hi(key)}{html.escape(title)}</h2>"
             f"<span class=sum>{summary}</span></summary>{body}</details>")
 
 
@@ -461,6 +484,9 @@ main { max-width:40rem; margin:0 auto; }
    names a group of controls rather than the page. */
 h2 { font-size:.95rem; font-weight:600; letter-spacing:.03em;
      text-transform:uppercase; color:#D3D3D3; margin:0 0 .75rem; }
+/* A title's icon, as on Basil Server's admin page */
+h2:has(> .hi) { display:flex; align-items:center; gap:.5em; }
+h2 > .hi { width:1.3em; height:1.3em; flex:none; fill:#A5D6A7; }
 /* As in the READMEs' headers and Basil Server's admin page: Basil, the
    leaf, then what this part of Basil is, lighter. The leaf is 32px tall and
    the wordmark's capitals stand a little shorter (caps at 0.82). */
@@ -741,7 +767,7 @@ def page(body, refresh=None, live=False):
             f"<meta name=viewport content='width=device-width,initial-scale=1'>"
             f"{meta}"
             f"<title>Basil Capture</title>{icon}<style>{STYLE}</style></head>"
-            f"<body><main>{head}{body}</main>"
+            f"<body>{SPRITE}<main>{head}{body}</main>"
             f"<footer class=credit>{CREDIT}</footer>{script}</body></html>").encode()
 
 
@@ -1011,9 +1037,9 @@ def capture_card(tap):
     without. Both logs are tabs on this page, so there is one of everything.
     """
     if tap is None:
-        return (f"<div class=card><h2>Status</h2>"
+        return (f"<div class=card><h2>{hi('status')}Status</h2>"
                 f"<div id=scanner>{scanner_inner(tap)}</div></div>")
-    return (f"<div class='card scan'><h2>Status</h2>"
+    return (f"<div class='card scan'><h2>{hi('status')}Status</h2>"
             f"<div id=scanner>{scanner_inner(tap)}</div>"
             f"<div id=indicator title='The Indicator&#39;s main screen, drawn "
             "from the same messages. Its other pages "
