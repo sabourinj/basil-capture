@@ -340,7 +340,7 @@ def do_restart(cfg):
 
 
 def _restart_both(cfg, done):
-    """After pairing or unpairing: the scanner service restarts to run with
+    """After pairing: the scanner service restarts to run with
     it, and this page, whose MQTT panel watches the same broker, follows."""
     try:
         do_restart(cfg)
@@ -366,15 +366,6 @@ def do_pair(cfg, form):
     end_all_sessions()  # they were checked against the old pairing
     return _restart_both(cfg, f"Paired with {server} as "
                               f"{state['config']['device']['name']}.")
-
-
-def do_unpair(cfg):
-    if pairing is None or pairing.load_state(cfg["state_file"]) is None:
-        raise CommandError("This Pi isn't paired.")
-    pairing.forget(cfg["state_file"])
-    end_all_sessions()
-    return _restart_both(cfg, "Unpaired. Remove it on Basil Server's admin "
-                              "page too, which revokes its key.")
 
 
 # The cards' title icons, as on Basil Server's admin page: its own for Status
@@ -433,36 +424,18 @@ def pairing_card(cfg, hidden):
                 "then scan its QR code with this Pi's scanner, or type the "
                 "server's address and the code here.</p>"
                 + form.replace("{label}", "Pair"), open_=True)
-    config = state.get("config") or {}
-    broker = config.get("mqtt") or {}
-    rows = [("Server", state["server"]),
-            ("Device", f"{config.get('device', {}).get('name', '?')} "
-                       f"(#{state.get('device_id')})"),
-            ("Acts as", (config.get("user") or {}).get("username") or "?"),
-            ("Topics", f"{broker['topic_prefix']}/…" if broker else
-                       "no MQTT broker set on the server"),
-            ("Paired", state.get("paired_at") or "?")]
-    dl = "".join(f"<dt>{html.escape(k)}</dt><dd>{html.escape(str(v))}</dd>"
-                 for k, v in rows)
-    host = state["server"].split("://", 1)[-1].rstrip("/")
-    return fold("server", "Basil Server", f"Paired · {html.escape(host)}",
-            f"<dl>{dl}</dl>"
-            "<p class=hint>This Pi's name and settings are changed on Basil "
-            "Server's admin page, under Capture devices. It picks them up "
-            "within a minute.</p>"
+    # Paired: everything about the pairing lives on Basil Server's admin page,
+    # which also unpairs it (removing the device there)
+    return fold("server", "Basil Server", "Paired",
+            "<p class=hint style='margin-top:0'>This Pi's name and settings are "
+            "changed on Basil Server's admin page, under Capture devices. It "
+            "picks them up within a minute.</p>"
             "<details><summary class=hint>Pair with another server</summary>"
-            + form.replace("{label}", "Pair") +
-            "</details><div class=row style='margin-top:.75rem'>"
-            f"<form method=post action='/act'>{hidden}"
-            "<input type=hidden name=action value=unpair>"
-            "<button class=secondary onclick=\"return confirm('Unpair this "
-            "Pi? It stops scanning into Basil until it pairs again.')\">"
-            "Unpair</button></form></div>")
+            + form.replace("{label}", "Pair") + "</details>")
 
 
 ACTIONS = {
     "pair": lambda cfg, form: do_pair(cfg, form),
-    "unpair": lambda cfg, form: do_unpair(cfg),
     "restart_web": lambda cfg, form: do_restart_web(cfg),
     "pull": lambda cfg, form: do_pull(cfg),
     "restart": lambda cfg, form: do_restart(cfg),
@@ -1481,7 +1454,7 @@ class Handler(BaseHTTPRequestHandler):
         # The restart answers from a process that is seconds from exiting,
         # so it lands on a page that waits rather than on one that will be
         # refused mid-restart.
-        restarting = name in ("restart_web", "pair", "unpair") and not error
+        restarting = name in ("restart_web", "pair") and not error
         target = "/?restarting=1" if restarting else "/"
         self._redirect(target, flash={"m": message, "e": error})
 

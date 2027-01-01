@@ -220,29 +220,15 @@ class WebAdminTest(unittest.TestCase):
         self.assertEqual(cfg["mqtt"]["host"], "192.168.1.10")
         self.assertEqual(cfg["mqtt"]["status_topic"], "basil/fridge/status")
         card = web_admin.pairing_card(cfg, "")
-        self.assertIn(SERVER, card)
-        self.assertIn("pantry-pi", card)
-        self.assertIn("basil/fridge/", card)
-        self.assertIn("value=unpair", card)
-
-    def test_unpair_forgets_the_server(self):
-        import web_admin
-        cfg = web_admin.load_config(self.config)
-        with self.assertRaises(web_admin.CommandError):
-            web_admin.do_unpair(cfg)
-        server = FakeServer()
-        pairing.pair(SERVER, server.code, cfg["state_file"], session=server)
-        # No systemctl here: it says to restart by hand
-        def no_systemctl(cfg):
-            raise web_admin.CommandError("no systemctl")
-        real, web_admin.do_restart = web_admin.do_restart, no_systemctl
-        try:
-            message = web_admin.do_unpair(cfg)
-        finally:
-            web_admin.do_restart = real
-        self.assertIn("Restart the service", message)
-        self.assertIn("Unpaired", message)
-        self.assertIsNone(pairing.load_state(cfg["state_file"]))
+        self.assertIn("Paired", card)
+        self.assertIn("value=pair", card)
+        # The server's details and unpairing live on Basil Server's admin page
+        self.assertNotIn("<dl>", card)
+        self.assertNotIn("Paired ·", card)
+        self.assertNotIn("pantry-pi", card)
+        self.assertNotIn("basil/fridge/", card)
+        self.assertNotIn("unpair", card.lower())
+        self.assertNotIn("unpair", web_admin.ACTIONS)
 
 
 if __name__ == "__main__":
