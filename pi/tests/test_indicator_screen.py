@@ -83,7 +83,8 @@ class IndicatorScreenTest(unittest.TestCase):
     def test_the_screen_sits_in_the_scanner_card(self):
         import web_admin
         card = web_admin.capture_card(self.tap)
-        self.assertIn("class='card scan'><h2>Status</h2>", card)
+        self.assertIn(f"class='card scan'><h2>{web_admin.hi('status')}Status</h2>",
+                      card)
         self.assertIn("id=scanner", card)
         self.assertIn("id=indicator", card)
 
