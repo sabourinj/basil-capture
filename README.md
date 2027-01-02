@@ -87,8 +87,8 @@ tools/
 | `basil/capture/history` | `{"items":[{"id","name"},...]}` | retained; rows of the Recent page |
 | `basil/capture/queue_depth` | integer | retained; scans waiting for Grocy |
 | `basil/capture/repeat` | repeat token | +1 on a result screen: one more of the same |
-| `basil/capture/print_label` | Grocy product id | print this product's label (Inventory results only) |
-| `basil/capture/settings/scan_mode` | `consume` / `opened` / `discard` / `inventory` | retained; what the next scan does |
+| `basil/capture/print_label` | Grocy product id | print this product's label (Stock results only) |
+| `basil/capture/settings/scan_mode` | `consume` / `opened` / `discard` / `inventory` | retained; what the next scan does (`inventory` is the Stock mode) |
 | `basil/capture/ready` | `ready` | Pi, NOT retained: scanner is open. Sent at startup and whenever a display connects; ends the Indicator's Starting Up screen |
 
 `status` is one of `idle`, `scanning`, `success`, `error`, `queued`, `found`.
@@ -176,7 +176,7 @@ never colours a screen while it looks something up. `color_queued` and
 `color_scanning` are the display's own — toned to sit with the app's two rather
 than against them, since the app's green and red are Material 200s.
 
-**Inventory** sits apart from those three because it books
+**Stock** sits apart from those three because it books
 nothing at all: a scan looks the product up and shows what it is and how many
 are in stock, and offers two buttons — add to the shopping list, or print its
 label. Printing goes through Grocy's own label printer, so Grocy needs
@@ -200,7 +200,7 @@ set.
 
 Two deliberate exceptions. A Grocy **error** leaves the mode alone, so the
 retry happens in the mode you meant rather than silently as a Consume. And
-**Inventory** is never spent, because it books nothing at all — you can walk
+**Stock** is never spent, because it books nothing at all — you can walk
 the shelf looking things up without going back to the page between each one. A
 scan that only reached the Pi's offline **queue** does spend the mode: the item
 left the shelf whether or not Grocy heard, and the queue already carries the

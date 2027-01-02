@@ -64,7 +64,7 @@ class TapTest(unittest.TestCase):
         self.tap.record(AVAIL, "online", retained=True)
         s = self.tap.snapshot()
         self.assertEqual(s["mode"], "inventory")
-        self.assertEqual(s["mode_name"], "Inventory")
+        self.assertEqual(s["mode_name"], "Stock")
         self.assertEqual(s["status_name"], "Looked up")
         self.assertEqual(s["last"], "Oat milk")
         self.assertEqual(s["queue"], 3)

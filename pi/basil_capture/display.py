@@ -59,7 +59,7 @@ HISTORY_LEN = 5
 #   consume  take it off the shelf (the default)
 #   opened   mark stock opened, without consuming - Grocy's "opened" state
 #   discard  consume it, flagged spoiled: thrown out rather than used
-# "inventory" is the odd one out: it books nothing at all. A scan in that
+# "inventory" (shown as "Stock", like the other apps) is the odd one out: it books nothing at all. A scan in that
 # mode looks the product up and offers the shopping list and a label,
 # which is why it sits apart from the other three on the displays too.
 SCAN_MODES = ("consume", "opened", "discard", "inventory")
@@ -74,7 +74,7 @@ _IDLE_TEXT = {
     "consume": ("Ready", "Scan an item", ""),
     "opened": ("Ready", "Scan to mark opened", "Opened mode"),
     "discard": ("Ready", "Scan to discard", "Discard mode"),
-    "inventory": ("Ready", "Scan to look up", "Inventory mode"),
+    "inventory": ("Ready", "Scan to look up", "Stock mode"),
 }
 
 
@@ -125,7 +125,7 @@ class Status(Enum):
     # will still happen. Firmware older than this gives it the plain background
     # and still shows the title and body, which degrades acceptably.
     QUEUED = "queued"
-    # Inventory mode: the product was looked up and nothing was booked. Its own
+    # Stock mode: the product was looked up and nothing was booked. Its own
     # status rather than a success, so the displays can colour it neutrally -
     # green here would claim a change that did not happen.
     FOUND = "found"
@@ -222,7 +222,7 @@ class Display:
         # (product_id, product, expires_monotonic) for the one scan that can
         # currently be added to the shopping list, or None. Same window as undo.
         self._list_offer = None
-        # (product_id, product, expires_monotonic) for the Inventory result on
+        # (product_id, product, expires_monotonic) for the Stock result on
         # screen, or None: the label the print button would print.
         self._print_offer = None
         # While a timed result that main.py doesn't know about ("Undone") is
@@ -357,7 +357,7 @@ class Display:
         still comes back to the right mode.
 
         Called only where a scan actually changed stock. A Grocy error leaves
-        the mode alone so the retry is in the mode you meant, and Inventory
+        the mode alone so the retry is in the mode you meant, and Stock
         books nothing at all, so there is nothing to spend. Returns True if
         the mode actually moved.
         """
@@ -546,7 +546,7 @@ class Display:
             # have to dig the name back out of the body in a template.
             "product": product,
             # Product id the print button sends back, "" to hide it. Only
-            # Inventory results carry one.
+            # Stock results carry one.
             "print_id": print_id,
             # Text for the display to draw as a QR code, "" for none. Only
             # the unpaired screen sends one: this Pi's web admin address.
@@ -651,7 +651,7 @@ class Display:
                       product=product)
 
     def show_found(self, product, remaining=None, product_id=None):
-        """Inventory mode's result: what this is and how many are on the shelf.
+        """Stock mode's result: what this is and how many are on the shelf.
 
         Nothing has been booked - this is a lookup. The screen offers the two
         things the Basil app offers here: put it on the shopping list, or

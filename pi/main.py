@@ -316,7 +316,7 @@ def main():
                 reader.beep("rejected")
                 last["result"] = "rejected"
             elif mode == "inventory":
-                # Inventory books nothing at all: it says what the item is and
+                # Stock mode books nothing at all: it says what the item is and
                 # offers the shopping list and a label. Nothing is queued when
                 # it fails either - a lookup that didn't happen left no stock
                 # on the shelf to account for.
