@@ -195,7 +195,7 @@ class EmptyShelfScreenTest(DisplayTestCase):
         self.d.show_success("Spicy Kung Pao Bowl", 1, 0, undo_id="t1",
                             product_id="1310", barcode="123")
         self.assertEqual(self.status()["badge"], "Last available")
-        self.d._handle_repeat(self.status()["repeat_id"])
+        self.d._handle_repeat(self.d._repeat[0])
         msg = self.status()
         self.assertNotEqual(msg["title"], "Not added")
         self.assertEqual(msg["title"], "Out of stock")

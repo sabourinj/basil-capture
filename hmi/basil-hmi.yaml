@@ -54,9 +54,12 @@
 #   the Pi follows it. After a successful scan the gear's slot shows an undo
 #   arrow for as long as that result is up; tapping it sends the scan's
 #   transaction id to the Pi, which asks Grocy to undo it. A cart button sits
-#   to its left (with a gap so it isn't hit by mistake) for the same span, and
-#   a +1 button left of that. A Stock lookup books nothing, so it offers
-#   the cart and a print-label button instead.
+#   two slots to its left for the same span: the empty slot between them is
+#   deliberate, so a thumb aimed at one doesn't land on the other. A Stock
+#   lookup books nothing, so it offers the cart and a print-label button in
+#   undo's slot instead. (There used to be a +1 button between them; it sat
+#   24 px from the cart and was tapped for it - sabourinj/Basil#61, #68.
+#   Rescanning does the same on a fixed scanner.)
 #
 # First flash over USB-C; afterwards OTA.
 # =============================================================================
@@ -96,9 +99,6 @@ substitutions:
   # as "Stock"; the key stays inventory so a Pi and a display agree).
   # Retained, so the display and the Pi always agree on it.
   scan_mode_topic: ${topic_prefix}/settings/scan_mode
-  # Token a result screen sends back when +1 is tapped, asking the Pi for one
-  # more of the same. Never retained: it is an action.
-  repeat_topic: ${topic_prefix}/repeat
   print_topic: ${topic_prefix}/print_label
 
   # --- Basil brand palette ---------------------------------------------------
@@ -366,11 +366,6 @@ mqtt:
         - text_sensor.template.publish:
             id: scan_list_id
             state: !lambda 'return std::string(x["list_id"] | "");'
-        # Token for the +1 button ("" hides it). The Pi checks it, so a tap
-        # from a screen that has already been replaced is simply ignored.
-        - text_sensor.template.publish:
-            id: scan_repeat_id
-            state: !lambda 'return std::string(x["repeat_id"] | "");'
         # Grocy product id for the print button ("" hides it). Only Stock
         # results carry one - nothing else offers a label.
         - text_sensor.template.publish:
@@ -420,8 +415,7 @@ mqtt:
             condition:
               lambda: |-
                 return (!id(scan_undo_id).state.empty() ||
-                        !id(scan_list_id).state.empty() ||
-                        !id(scan_repeat_id).state.empty()) && id(result_ms) > 0;
+                        !id(scan_list_id).state.empty()) && id(result_ms) > 0;
             then:
               - script.execute: undo_expire
         - script.execute: screen_sleep
@@ -571,8 +565,6 @@ text_sensor:
   - platform: template
     id: scan_list_id
   - platform: template
-    id: scan_repeat_id
-  - platform: template
     id: scan_print_id
   - platform: template
     id: scan_qr
@@ -628,10 +620,11 @@ script:
 
           // The top-right slot holds either "Settings" (idle) or "Undo" (a
           // success the Pi can undo) - never both, and nothing while scanning,
-          // on errors, or while the Pi is offline. The cart button to its left
-          // only ever appears on a result, next to Undo.
+          // on errors, or while the Pi is offline. Print takes the same slot on
+          // a Stock result, which has no undo. The cart, two slots left, only
+          // ever appears on a result.
           auto set_header_buttons = [&](bool settings, bool undo, bool list,
-                                        bool repeat, bool print_label) {
+                                        bool print_label) {
             show(id(btn_settings), settings);
             // Recent rides with the gear: both are idle-only.
             show(id(btn_recent), settings);
@@ -641,7 +634,6 @@ script:
             show(id(mode_area), settings);
             show(id(btn_undo), undo);
             show(id(btn_list), list);
-            show(id(btn_repeat), repeat);
             show(id(btn_print), print_label);
           };
 
@@ -788,12 +780,11 @@ script:
           set_ink(color);
           show(id(reticle), false);
           // "found" is Stock mode's result: nothing was booked, so there is
-          // nothing to undo or repeat - just the cart and the label.
+          // nothing to undo - just the cart and the label.
           bool result_with_list = (s == "success" || s == "found");
           set_header_buttons(false,
                              s == "success" && !id(scan_undo_id).state.empty(),
                              result_with_list && !id(scan_list_id).state.empty(),
-                             s == "success" && !id(scan_repeat_id).state.empty(),
                              s == "found" && !id(scan_print_id).state.empty());
 
           // Every optional row is hidden when empty rather than just blanked.
@@ -962,7 +953,7 @@ script:
           lv_anim_set_time(&a, 3200);
           lv_anim_start(&a);
 
-  # Hide the Undo, cart, +1 and print buttons when the result's countdown ends.
+  # Hide the Undo, cart and print buttons when the result's countdown ends.
   # mode: restart so a newer scan's countdown replaces an older one.
   - id: undo_expire
     mode: restart
@@ -971,7 +962,6 @@ script:
       - lambda: |-
           lv_obj_add_flag(id(btn_undo), LV_OBJ_FLAG_HIDDEN);
           lv_obj_add_flag(id(btn_list), LV_OBJ_FLAG_HIDDEN);
-          lv_obj_add_flag(id(btn_repeat), LV_OBJ_FLAG_HIDDEN);
           lv_obj_add_flag(id(btn_print), LV_OBJ_FLAG_HIDDEN);
 
   # Give the Pi `startup_grace` to check in after we connect. If it hasn't by
@@ -1135,9 +1125,9 @@ lvgl:
                               text_color: ${color_text}
                               text_font: font_icons
                     # Recent, idle only: the last 5 transactions, each one
-                    # still undoable. It sits in the cart's slot (x 548-644, a
-                    # 40 px gap from the gear, the same spacing as undo/cart):
-                    # the cart is only up on a success, where this is hidden.
+                    # still undoable. It sits beside the gear (icon_x2); on a
+                    # result, where this is hidden, that slot stays empty as
+                    # the gap between undo or print and the cart.
                     - button:
                         id: btn_recent
                         hidden: true
@@ -1180,45 +1170,20 @@ lvgl:
                             - lambda: |-
                                 lv_obj_add_flag(id(btn_undo), LV_OBJ_FLAG_HIDDEN);
                                 lv_obj_add_flag(id(btn_list), LV_OBJ_FLAG_HIDDEN);
-                                lv_obj_add_flag(id(btn_repeat), LV_OBJ_FLAG_HIDDEN);
                         widgets:
                           - label:
                               text: "\U0000e166"
                               align: CENTER
                               text_color: ${color_text}
                               text_font: font_icons
-                    # +1: one more of what was just scanned, without
-                    # rescanning it. Spans x 412-508, a 40 px gap from the cart at 548-644.
-                    - button:
-                        id: btn_repeat
-                        hidden: true
-                        align: RIGHT_MID
-                        x: ${icon_x3}
-                        width: ${tap_target}
-                        height: ${tap_target}
-                        radius: ${tap_target_r}
-                        bg_opa: TRANSP
-                        border_width: 0
-                        shadow_width: 0
-                        on_click:
-                          then:
-                            - mqtt.publish:
-                                topic: ${repeat_topic}
-                                payload: !lambda 'return id(scan_repeat_id).state;'
-                        widgets:
-                          - label:
-                              text: "+1"
-                              align: CENTER
-                              text_color: ${color_text}
-                              text_font: ${font_repeat}
-                    # Print this product's label. Stock results only, so
-                    # it borrows the +1 slot (x 412-508): +1 is offered on a
-                    # success, and a lookup is not one.
+                    # Print this product's label. Stock results only, so it
+                    # takes undo's slot: undo is offered on a success, and a
+                    # lookup is not one.
                     - button:
                         id: btn_print
                         hidden: true
                         align: RIGHT_MID
-                        x: ${icon_x3}
+                        x: ${icon_x1}
                         width: ${tap_target}
                         height: ${tap_target}
                         radius: ${tap_target_r}
@@ -1242,13 +1207,14 @@ lvgl:
                               align: CENTER
                               text_color: ${color_text}
                               text_font: font_icons
-                    # Cart: 40 px gap to Undo (double its 20 px edge margin),
-                    # same spacing rule as the Indicator.
+                    # Cart: two slots left of undo / print, with the middle
+                    # slot left empty (104 px between them), so it can't be
+                    # tapped by mistake for either.
                     - button:
                         id: btn_list
                         hidden: true
                         align: RIGHT_MID
-                        x: ${icon_x2}
+                        x: ${icon_x3}
                         width: ${tap_target}
                         height: ${tap_target}
                         radius: ${tap_target_r}
@@ -1263,7 +1229,7 @@ lvgl:
                             - lambda: |-
                                 lv_obj_add_flag(id(btn_list), LV_OBJ_FLAG_HIDDEN);
                                 lv_obj_add_flag(id(btn_undo), LV_OBJ_FLAG_HIDDEN);
-                                lv_obj_add_flag(id(btn_repeat), LV_OBJ_FLAG_HIDDEN);
+                                lv_obj_add_flag(id(btn_print), LV_OBJ_FLAG_HIDDEN);
                         widgets:
                           - label:
                               text: "\U0000e854"

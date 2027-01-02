@@ -81,12 +81,12 @@ tools/
 
 | Topic | Payload | Notes |
 |-------|---------|-------|
-| `basil/capture/status` | `{"status","title","body","badge","timeout_ms","undo_id","list_id","repeat_id","print_id","product","ts"}` | retained |
+| `basil/capture/status` | `{"status","title","body","badge","timeout_ms","undo_id","list_id","repeat_id","print_id","product","ts"}` (`repeat_id` is always `""`: see below) | retained |
 | `basil/capture/availability` | `online` / `offline` | Pi LWT, retained |
 | `basil/capture/indicator/availability` | `online` / `offline` | Indicator LWT |
 | `basil/capture/history` | `{"items":[{"id","name"},...]}` | retained; rows of the Recent page |
 | `basil/capture/queue_depth` | integer | retained; scans waiting for Grocy |
-| `basil/capture/repeat` | repeat token | +1 on a result screen: one more of the same |
+| `basil/capture/repeat` | repeat token | the old +1 button; still handled for one release, never offered any more |
 | `basil/capture/print_label` | Grocy product id | print this product's label (Stock results only) |
 | `basil/capture/settings/scan_mode` | `consume` / `opened` / `discard` / `inventory` | retained; what the next scan does (`inventory` is the Stock mode) |
 | `basil/capture/ready` | `ready` | Pi, NOT retained: scanner is open. Sent at startup and whenever a display connects; ends the Indicator's Starting Up screen |
@@ -110,8 +110,8 @@ uv run --no-project --with "paho-mqtt>=1.6,<2.0" --with PyYAML --with requests -
 (Not `--with-requirements`: `evdev` in `requirements.txt` only builds on Linux.)
 
 They cover the parts with real logic in them: the offline queue's ordering and
-crash recovery, the scan-mode wording, the +1 that folds into a running total,
-undo across several transactions, and the Recent list.
+crash recovery, the scan-mode wording, undo across several transactions,
+and the Recent list.
 
 ### Recent
 

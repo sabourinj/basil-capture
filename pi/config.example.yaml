@@ -76,8 +76,6 @@ mqtt:
   # which books nothing and just looks the item up - set from a display's
   # mode selector and retained, so both displays and the Pi agree.
   # scan_mode_topic: "basil/capture/settings/scan_mode"
-  # The +1 button on a result screen asks for one more of the same.
-  # repeat_topic: "basil/capture/repeat"
   # The print button on a Stock result. Grocy prints it through its own
   # label-printer webhook, so Grocy needs FEATURE_FLAG_LABELPRINTER set and a
   # LABEL_PRINTER_WEBHOOK configured; without them the display says so.

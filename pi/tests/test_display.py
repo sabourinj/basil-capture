@@ -193,7 +193,9 @@ class ResultScreenTest(DisplayTestCase):
         self.assertEqual(msg["badge"], "3 remaining")
         self.assertEqual(msg["undo_id"], "t1")
         self.assertEqual(msg["list_id"], "p9")
-        self.assertTrue(msg["repeat_id"])
+        # The +1 button is gone (sabourinj/Basil#68); "" hides it on a
+        # display that hasn't been flashed without it yet.
+        self.assertEqual(msg["repeat_id"], "")
 
     def test_queued_offers_no_buttons(self):
         self.d.show_queued(3)
@@ -207,6 +209,10 @@ class ResultScreenTest(DisplayTestCase):
 
 
 class RepeatTest(DisplayTestCase):
+    """The old +1, still handled on basil/capture/repeat for one release
+    after sabourinj/Basil#68 took the button away. Nothing offers the token
+    any more, so these read it from the Pi's own offer."""
+
     def setUp(self):
         super().setUp()
         self.calls = []
@@ -220,7 +226,7 @@ class RepeatTest(DisplayTestCase):
         return ("Milk", 1, 2.0, f"t{len(self.calls) + 1}", "p9")
 
     def test_plus_one_grows_the_total_and_the_undo_list(self):
-        self.d._handle_repeat(self.status()["repeat_id"])
+        self.d._handle_repeat(self.d._repeat[0])
         self.assertEqual(self.calls, [("123", "consume", False, 1)])
         self.assertEqual(self.status()["body"], "Milk\nx 2")
         self.assertEqual(self.status()["undo_id"], "t2")
@@ -228,7 +234,7 @@ class RepeatTest(DisplayTestCase):
 
     def test_plus_one_repeats_the_original_action_not_the_current_mode(self):
         self.d._apply_mode("discard")
-        self.d._handle_repeat(self.status()["repeat_id"])
+        self.d._handle_repeat(self.d._repeat[0])
         self.assertEqual(self.calls[0][1], "consume")
         self.assertIs(self.calls[0][2], False)
 
@@ -242,7 +248,7 @@ class RepeatTest(DisplayTestCase):
             e.user_message, e.title = "Milk", "Already used"
             raise e
         self.d.set_repeat_handler(used_up)
-        self.d._handle_repeat(self.status()["repeat_id"])
+        self.d._handle_repeat(self.d._repeat[0])
         self.assertEqual(self.status()["title"], "Already used")
         self.assertEqual(self.status()["body"], "Milk")
 
@@ -250,7 +256,7 @@ class RepeatTest(DisplayTestCase):
         def refused(*a):
             raise Exception("no")
         self.d.set_repeat_handler(refused)
-        self.d._handle_repeat(self.status()["repeat_id"])
+        self.d._handle_repeat(self.d._repeat[0])
         self.assertEqual(self.status()["title"], "Not repeated")
 
 
@@ -276,7 +282,7 @@ class UndoTest(DisplayTestCase):
     def test_undo_takes_back_every_transaction_newest_first(self):
         self.d.set_repeat_handler(lambda *a: ("Milk", 1, 2.0, "t2", "p9"))
         self.scan("Milk", "a", "t1")
-        self.d._handle_repeat(self.status()["repeat_id"])
+        self.d._handle_repeat(self.d._repeat[0])
         self.d._handle_undo("t2")
         self.assertEqual(self.undone, ["t2", "t1"])
         self.assertEqual(self.status()["title"], "Undone")
