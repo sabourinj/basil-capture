@@ -22,14 +22,13 @@ This class presents the same interface as BarcodeReader (grab/ungrab,
 read_scan(timeout), is_rejected) plus beep(event), so main.py doesn't care
 which one it has.
 """
-import re
 import sys
 import threading
 import time
 
 import serial
 
-from .barcode_reader import DEFAULT_REJECT_PATTERNS
+from .scan_filter import compile_patterns, is_rejected
 
 # Opcodes (SSI Programmer's Guide).
 CMD_ACK = 0xD0
@@ -121,9 +120,7 @@ class SsiScanner:
     def __init__(self, device_path, min_length=4, reject_patterns=None,
                  beeps=None):
         self.min_length = min_length
-        if reject_patterns is None:
-            reject_patterns = DEFAULT_REJECT_PATTERNS
-        self.reject = [re.compile(p, re.IGNORECASE) for p in reject_patterns]
+        self.reject = compile_patterns(reject_patterns)
 
         merged = dict(DEFAULT_BEEPS)
         merged.update(beeps or {})
@@ -191,7 +188,7 @@ class SsiScanner:
             pass
 
     def is_rejected(self, code_str):
-        return any(p.search(code_str) for p in self.reject)
+        return is_rejected(code_str, self.reject)
 
     def read_scan(self, timeout=None):
         """Return the next decoded barcode, or None if `timeout` seconds pass.

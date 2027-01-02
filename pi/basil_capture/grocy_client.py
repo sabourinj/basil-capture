@@ -76,6 +76,13 @@ class GrocyError(Exception):
         self.title = title
 
 
+def _path(barcode):
+    """A barcode as one URL path segment. A GS1 Digital Link holds "/", "?"
+    and "#", and a GS1 Data Matrix holds GS (ASCII 29), so every by-barcode
+    URL escapes it; basil-server decodes it back. Plain UPCs are unchanged."""
+    return quote(str(barcode), safe="")
+
+
 # The most of a server's own sentence a result screen shows. The body label
 # wraps, so this is about how many lines fit (about three at 28 px on the
 # Indicator's 480 px panel), not one line's width.
@@ -126,7 +133,7 @@ class GrocyClient:
 
         Raises GrocyError on failure.
         """
-        url = f"{self.base_url}/stock/products/by-barcode/{barcode}/consume"
+        url = f"{self.base_url}/stock/products/by-barcode/{_path(barcode)}/consume"
         payload = {
             "amount": amount,
             "transaction_type": "consume",
@@ -294,7 +301,7 @@ class GrocyClient:
     def _fetch_by_barcode(self, barcode):
         """The by-barcode GET, raising a friendly GrocyError on anything but
         a product. Shared by every path that must not guess at the answer."""
-        url = f"{self.base_url}/stock/products/by-barcode/{barcode}"
+        url = f"{self.base_url}/stock/products/by-barcode/{_path(barcode)}"
         try:
             with self._lock:
                 r = self.session.get(url, timeout=self.timeout)
@@ -416,7 +423,7 @@ class GrocyClient:
         rather than claiming the shelf is empty.
         """
         try:
-            url = f"{self.base_url}/stock/products/by-barcode/{barcode}"
+            url = f"{self.base_url}/stock/products/by-barcode/{_path(barcode)}"
             with self._lock:
                 r = self.session.get(url, timeout=self.timeout)
             if r.status_code == 200:
