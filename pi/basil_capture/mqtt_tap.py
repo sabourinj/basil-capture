@@ -38,7 +38,7 @@ MODE_NAMES = {
     "consume": "Consume",
     "opened": "Opened",
     "discard": "Discard",
-    "inventory": "Inventory",
+    "inventory": "Stock",
 }
 
 # Statuses the Pi publishes, in the page's words.

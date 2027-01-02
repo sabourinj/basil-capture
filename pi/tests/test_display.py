@@ -169,7 +169,7 @@ class ModeResetTest(DisplayTestCase):
         self.assertEqual(self.status()["badge"], "")
 
     def test_inventory_is_reset_too_if_it_is_ever_asked_to_be(self):
-        # Nothing calls it from an Inventory scan - that books nothing, so
+        # Nothing calls it from a Stock scan - that books nothing, so
         # there is nothing to spend - but the method itself is not choosy.
         self.d._apply_mode("inventory")
         self.assertTrue(self.d.reset_scan_mode())
@@ -327,8 +327,8 @@ class HistoryTest(DisplayTestCase):
         self.assertEqual(self.status()["title"], "Undo failed")
 
 
-class InventoryTest(DisplayTestCase):
-    """Inventory mode books nothing: it looks the item up and offers the two
+class StockModeTest(DisplayTestCase):
+    """Stock mode books nothing: it looks the item up and offers the two
     things you can do with it."""
 
     def setUp(self):
@@ -339,7 +339,7 @@ class InventoryTest(DisplayTestCase):
     def test_inventory_is_a_mode_and_idle_names_it(self):
         self.d._apply_mode("inventory")
         self.assertEqual(self.d.scan_mode, "inventory")
-        self.assertEqual(self.status()["badge"], "Inventory mode")
+        self.assertEqual(self.status()["badge"], "Stock mode")
 
     def test_a_lookup_offers_the_list_and_a_label_but_no_undo(self):
         self.d.show_scanning("123")

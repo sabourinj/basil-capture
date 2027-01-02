@@ -55,7 +55,7 @@
 #   arrow for as long as that result is up; tapping it sends the scan's
 #   transaction id to the Pi, which asks Grocy to undo it. A cart button sits
 #   to its left (with a gap so it isn't hit by mistake) for the same span, and
-#   a +1 button left of that. An Inventory lookup books nothing, so it offers
+#   a +1 button left of that. A Stock lookup books nothing, so it offers
 #   the cart and a print-label button instead.
 #
 # First flash over USB-C; afterwards OTA.
@@ -92,7 +92,8 @@ substitutions:
   undo_topic: ${topic_prefix}/undo
   list_topic: ${topic_prefix}/shopping_list
   result_sec_topic: ${topic_prefix}/settings/result_sec
-  # What a scan does: consume (default), opened, discard or inventory.
+  # What a scan does: consume (default), opened, discard or inventory (shown
+  # as "Stock"; the key stays inventory so a Pi and a display agree).
   # Retained, so the display and the Pi always agree on it.
   scan_mode_topic: ${topic_prefix}/settings/scan_mode
   # Token a result screen sends back when +1 is tapped, asking the Pi for one
@@ -130,7 +131,7 @@ substitutions:
   # (Basil/app/src/main/java/com/basil/grocyscanner/ui/ConfigScreens.kt): the
   # chosen chip is filled SuccessGreen with DeepPurple text, every other one
   # is a light-grey label. Note what is NOT here - a color per mode. The app
-  # gives Purchase, Consume and Inventory the same chip and lets the word do
+  # gives Purchase, Consume and Stock the same chip and lets the word do
   # the work, so a scanner standing next to the phone had better do the same.
   color_chip_on: "0xA5D6A7"       # app SuccessGreen: the mode now in force
   color_chip_on_text: "0x5D3A50"  # app DeepPurple: its label
@@ -370,7 +371,7 @@ mqtt:
         - text_sensor.template.publish:
             id: scan_repeat_id
             state: !lambda 'return std::string(x["repeat_id"] | "");'
-        # Grocy product id for the print button ("" hides it). Only Inventory
+        # Grocy product id for the print button ("" hides it). Only Stock
         # results carry one - nothing else offers a label.
         - text_sensor.template.publish:
             id: scan_print_id
@@ -527,7 +528,7 @@ globals:
     type: int
     restore_value: yes
     initial_value: "2"
-  # Scan mode as an index: 0=consume 1=opened 2=discard 3=inventory. NOT kept
+  # Scan mode as an index: 0=consume 1=opened 2=discard 3=inventory (Stock). NOT kept
   # in flash: discard mode is sticky and destructive, so a power cycle should
   # land back on plain consume rather than silently resuming it. A retained
   # MQTT value still restores it when one exists.
@@ -786,7 +787,7 @@ script:
           lv_obj_set_style_bg_color(id(bg_panel), lv_color_hex(color), 0);
           set_ink(color);
           show(id(reticle), false);
-          // "found" is Inventory's result: nothing was booked, so there is
+          // "found" is Stock mode's result: nothing was booked, so there is
           // nothing to undo or repeat - just the cart and the label.
           bool result_with_list = (s == "success" || s == "found");
           set_header_buttons(false,
@@ -1210,7 +1211,7 @@ lvgl:
                               align: CENTER
                               text_color: ${color_text}
                               text_font: ${font_repeat}
-                    # Print this product's label. Inventory results only, so
+                    # Print this product's label. Stock results only, so
                     # it borrows the +1 slot (x 412-508): +1 is offered on a
                     # success, and a lookup is not one.
                     - button:

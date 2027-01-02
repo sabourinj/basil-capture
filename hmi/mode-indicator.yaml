@@ -18,7 +18,7 @@ script:
           if (i < 0 || i > 3) i = 0;
 
           static const char* const names[] = {
-            "Consume", "Opened", "Discard", "Inventory"};
+            "Consume", "Opened", "Discard", "Stock"};
 
           // One row is filled at a time; the rest sink into the page, which
           // is the header purple for exactly this reason. Every chosen chip looks
@@ -48,8 +48,9 @@ script:
           // right, so it has to be re-centered whenever its width changes:
           // LVGL positions an object once at creation and lv_label_set_text()
           // alone does not move it, which is the same trap refresh_screen's
-          // realign() exists for. "Inventory" is half again as wide as
-          // "Opened", so this one is visible from across the kitchen.
+          // realign() exists for. "Consume" is half again as wide as
+          // "Stock", so this one is visible from across the kitchen. The pill
+          // itself is a fixed width (mode_pill_w), sized for the longest name.
           lv_obj_update_layout(id(btn_mode_open));
           lv_obj_align(id(lbl_mode_open), LV_ALIGN_CENTER,
                        ${mode_pill_label_x}, 0);
@@ -236,7 +237,7 @@ lvgl:
                   widgets:
                     - label:
                         id: lbl_mode_3
-                        text: "Inventory"
+                        text: "Stock"
                         align: CENTER
                         text_color: ${color_chip_off_text}
                         text_font: ${font_row}

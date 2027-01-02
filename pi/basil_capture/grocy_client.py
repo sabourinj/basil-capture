@@ -260,7 +260,7 @@ class GrocyClient:
     def lookup_by_barcode(self, barcode):
         """(name, stock_amount, product_id) - a look, and nothing booked.
 
-        Inventory mode's whole job. Unlike _product_details this raises on a
+        Stock mode's whole job. Unlike _product_details this raises on a
         barcode Grocy doesn't know: here the lookup IS the result, so falling
         back to the raw barcode would draw a screen that looks like a find.
         """

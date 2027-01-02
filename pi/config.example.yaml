@@ -72,13 +72,13 @@ mqtt:
   # undo_topic: "basil/capture/undo"
   # list_topic: "basil/capture/shopping_list"
   # result_sec_topic: "basil/capture/settings/result_sec"
-  # What a scan does - consume (default), opened, discard, or inventory,
+  # What a scan does - consume (default), opened, discard, or inventory (Stock),
   # which books nothing and just looks the item up - set from a display's
   # mode selector and retained, so both displays and the Pi agree.
   # scan_mode_topic: "basil/capture/settings/scan_mode"
   # The +1 button on a result screen asks for one more of the same.
   # repeat_topic: "basil/capture/repeat"
-  # The print button on an Inventory result. Grocy prints it through its own
+  # The print button on a Stock result. Grocy prints it through its own
   # label-printer webhook, so Grocy needs FEATURE_FLAG_LABELPRINTER set and a
   # LABEL_PRINTER_WEBHOOK configured; without them the display says so.
   # print_topic: "basil/capture/print_label"
