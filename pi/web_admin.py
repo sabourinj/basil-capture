@@ -959,8 +959,7 @@ def indicator_inner(tap, now=None):
             timeout = left_ms = 0
         # The firmware hides these when the countdown runs out. Undo and
         # print share the outer slot (a result has one or the other); the
-        # cart is two slots in, with the middle one left as a gap. There is
-        # no +1 any more (sabourinj/Basil#68).
+        # cart is two slots in, with the middle one left as a gap.
         if left_ms > 0:
             if status == "success" and screen.get("undo_id"):
                 icons.append(ind_icon("undo", 1))

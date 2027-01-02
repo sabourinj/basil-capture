@@ -81,12 +81,11 @@ tools/
 
 | Topic | Payload | Notes |
 |-------|---------|-------|
-| `basil/capture/status` | `{"status","title","body","badge","timeout_ms","undo_id","list_id","repeat_id","print_id","product","ts"}` (`repeat_id` is always `""`: see below) | retained |
+| `basil/capture/status` | `{"status","title","body","badge","timeout_ms","undo_id","list_id","print_id","product","ts"}` | retained |
 | `basil/capture/availability` | `online` / `offline` | Pi LWT, retained |
 | `basil/capture/indicator/availability` | `online` / `offline` | Indicator LWT |
 | `basil/capture/history` | `{"items":[{"id","name"},...]}` | retained; rows of the Recent page |
 | `basil/capture/queue_depth` | integer | retained; scans waiting for Grocy |
-| `basil/capture/repeat` | repeat token | the old +1 button; still handled for one release, never offered any more |
 | `basil/capture/print_label` | Grocy product id | print this product's label (Stock results only) |
 | `basil/capture/settings/scan_mode` | `consume` / `opened` / `discard` / `inventory` | retained; what the next scan does (`inventory` is the Stock mode) |
 | `basil/capture/ready` | `ready` | Pi, NOT retained: scanner is open. Sent at startup and whenever a display connects; ends the Indicator's Starting Up screen |

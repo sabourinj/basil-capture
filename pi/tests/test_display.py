@@ -2,8 +2,7 @@
 
 Nothing here touches a broker, Grocy or a screen: the stub records what would
 have been published, and the tests read it back. That covers the parts with
-real logic in them - the scan-mode wording, the +1 that folds into a running
-total, undo across several transactions, and the Recent list.
+real logic in them - the scan-mode wording, undo, and the Recent list.
 
 Run from pi/:  python3 -m unittest discover -s tests
 """
@@ -76,7 +75,7 @@ class DisplayTestCase(unittest.TestCase):
 
     def scan(self, product, barcode, tid, **kw):
         self.d.show_scanning(barcode)
-        self.d.show_success(product, 1, undo_id=tid, barcode=barcode, **kw)
+        self.d.show_success(product, 1, undo_id=tid, **kw)
 
 
 class FoldAsciiTest(unittest.TestCase):
@@ -186,16 +185,22 @@ class ResultScreenTest(DisplayTestCase):
     def test_a_success_carries_every_button_token(self):
         self.d.show_scanning("123")
         self.d.show_success("Milk", 1, remaining=3, undo_id="t1",
-                            product_id="p9", barcode="123")
+                            product_id="p9")
         msg = self.status()
         self.assertEqual(msg["product"], "Milk")
         self.assertEqual(msg["body"], "Milk")
         self.assertEqual(msg["badge"], "3 remaining")
         self.assertEqual(msg["undo_id"], "t1")
         self.assertEqual(msg["list_id"], "p9")
-        # The +1 button is gone (sabourinj/Basil#68); "" hides it on a
-        # display that hasn't been flashed without it yet.
-        self.assertEqual(msg["repeat_id"], "")
+        # +1 is gone (sabourinj/Basil#68, #69): no token, not even an empty one
+        self.assertNotIn("repeat_id", msg)
+
+    def test_more_than_one_booked_shows_the_count(self):
+        # consume_amount > 1: the body says how many went
+        self.d.show_success("Milk", 2, remaining=1, undo_id="t1")
+        self.assertEqual(self.status()["body"], "Milk\nx 2")
+        self.d.show_success("Flour", 0.5, remaining=1, undo_id="t2")
+        self.assertEqual(self.status()["body"], "Flour\nx 0.5")
 
     def test_queued_offers_no_buttons(self):
         self.d.show_queued(3)
@@ -203,61 +208,8 @@ class ResultScreenTest(DisplayTestCase):
         self.assertEqual(msg["status"], "queued")
         self.assertEqual(msg["badge"], "3 waiting")
         self.assertEqual(msg["undo_id"], "")
-        self.assertEqual(msg["repeat_id"], "")
         self.d.show_queued(1)
         self.assertEqual(self.status()["badge"], "1 waiting")
-
-
-class RepeatTest(DisplayTestCase):
-    """The old +1, still handled on basil/capture/repeat for one release
-    after sabourinj/Basil#68 took the button away. Nothing offers the token
-    any more, so these read it from the Pi's own offer."""
-
-    def setUp(self):
-        super().setUp()
-        self.calls = []
-        self.d.set_repeat_handler(self.handler)
-        self.d.show_scanning("123")
-        self.d.show_success("Milk", 1, remaining=3, undo_id="t1",
-                            product_id="p9", barcode="123")
-
-    def handler(self, barcode, action, spoiled, amount):
-        self.calls.append((barcode, action, spoiled, amount))
-        return ("Milk", 1, 2.0, f"t{len(self.calls) + 1}", "p9")
-
-    def test_plus_one_grows_the_total_and_the_undo_list(self):
-        self.d._handle_repeat(self.d._repeat[0])
-        self.assertEqual(self.calls, [("123", "consume", False, 1)])
-        self.assertEqual(self.status()["body"], "Milk\nx 2")
-        self.assertEqual(self.status()["undo_id"], "t2")
-        self.assertEqual(self.d._undo[0], ["t1", "t2"])
-
-    def test_plus_one_repeats_the_original_action_not_the_current_mode(self):
-        self.d._apply_mode("discard")
-        self.d._handle_repeat(self.d._repeat[0])
-        self.assertEqual(self.calls[0][1], "consume")
-        self.assertIs(self.calls[0][2], False)
-
-    def test_a_token_from_a_replaced_screen_is_refused(self):
-        self.d._handle_repeat("not-a-token")
-        self.assertEqual(self.calls, [])
-
-    def test_a_used_up_label_says_so_on_plus_one(self):
-        def used_up(*a):
-            e = Exception("That item isn't in stock any more")
-            e.user_message, e.title = "Milk", "Already used"
-            raise e
-        self.d.set_repeat_handler(used_up)
-        self.d._handle_repeat(self.d._repeat[0])
-        self.assertEqual(self.status()["title"], "Already used")
-        self.assertEqual(self.status()["body"], "Milk")
-
-    def test_other_plus_one_failures_say_not_repeated(self):
-        def refused(*a):
-            raise Exception("no")
-        self.d.set_repeat_handler(refused)
-        self.d._handle_repeat(self.d._repeat[0])
-        self.assertEqual(self.status()["title"], "Not repeated")
 
 
 class ErrorScreenTest(DisplayTestCase):
@@ -279,12 +231,10 @@ class UndoTest(DisplayTestCase):
         self.undone = []
         self.d.set_undo_handler(self.undone.append)
 
-    def test_undo_takes_back_every_transaction_newest_first(self):
-        self.d.set_repeat_handler(lambda *a: ("Milk", 1, 2.0, "t2", "p9"))
+    def test_undo_takes_back_the_scan_on_screen(self):
         self.scan("Milk", "a", "t1")
-        self.d._handle_repeat(self.d._repeat[0])
-        self.d._handle_undo("t2")
-        self.assertEqual(self.undone, ["t2", "t1"])
+        self.d._handle_undo("t1")
+        self.assertEqual(self.undone, ["t1"])
         self.assertEqual(self.status()["title"], "Undone")
 
     def test_an_id_the_screen_is_not_claiming_is_refused(self):
@@ -357,7 +307,6 @@ class StockModeTest(DisplayTestCase):
         self.assertEqual(msg["list_id"], "p9")
         self.assertEqual(msg["print_id"], "p9")
         self.assertEqual(msg["undo_id"], "", "a lookup books nothing to undo")
-        self.assertEqual(msg["repeat_id"], "")
 
     def test_an_empty_shelf_is_not_reported_as_the_last_one(self):
         # "Last available" is a consume's wording: it means the scan took it.

@@ -49,7 +49,6 @@ TOPIC_SUFFIXES = {
     "list_topic": "shopping_list",
     "result_sec_topic": "settings/result_sec",
     "scan_mode_topic": "settings/scan_mode",
-    "repeat_topic": "repeat",
     "print_topic": "print_label",
     "queue_topic": "queue_depth",
 }
