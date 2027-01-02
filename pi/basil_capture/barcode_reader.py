@@ -11,12 +11,13 @@ during a pause are not dropped - they pile up and fire afterwards. Worse, if
 that buffer overflows mid-barcode the Enter can be lost, leaving partial digits
 that the next scan appends to, producing a barcode nobody scanned.
 """
-import re
 import select
 import time
 
 import evdev
 from evdev import categorize, ecodes
+
+from .scan_filter import DEFAULT_REJECT_PATTERNS, compile_patterns, is_rejected  # noqa: F401
 
 # USB HID keyboard scancode -> character map (digits, letters, common symbols).
 KEYMAP = {
@@ -40,18 +41,12 @@ SHIFT_KEYMAP = {
 }
 SHIFT_KEYS = {ecodes.KEY_LEFTSHIFT, ecodes.KEY_RIGHTSHIFT}
 
-# Scans matching any of these are rejected rather than sent to Grocy. The
-# default catches URL QR codes, e.g. the "SmartLabel" codes next to UPCs.
-DEFAULT_REJECT_PATTERNS = [r"^[a-z][a-z0-9+.-]*://", r"^www\."]
-
 
 class BarcodeReader:
     def __init__(self, device_path, min_length=4, reject_patterns=None):
         self.device = evdev.InputDevice(device_path)
         self.min_length = min_length
-        if reject_patterns is None:
-            reject_patterns = DEFAULT_REJECT_PATTERNS
-        self.reject = [re.compile(p, re.IGNORECASE) for p in reject_patterns]
+        self.reject = compile_patterns(reject_patterns)
         # Decoder state lives on the instance, not in a local, so a scan that
         # straddles a read_scan() timeout still assembles correctly.
         self._buffer = []
@@ -99,8 +94,12 @@ class BarcodeReader:
         """
 
     def is_rejected(self, code_str):
-        """True if a scan matches a reject pattern, e.g. a URL QR code."""
-        return any(p.search(code_str) for p in self.reject)
+        """True if a scan matches a reject pattern, e.g. a URL QR code.
+
+        A GS1 Digital Link QR code is a URL too, but it is let through: it
+        carries the product's GTIN, which basil-server looks up.
+        """
+        return is_rejected(code_str, self.reject)
 
     def scans(self):
         """Generator yielding one decoded barcode per Enter keypress."""

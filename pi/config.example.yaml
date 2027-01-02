@@ -132,7 +132,10 @@ behavior:
   # sent to Grocy, and shown on the Indicator as a "Not a product code" error.
   # Leave this out to use the default below, which rejects URL QR codes such as
   # the "SmartLabel" codes printed next to UPCs. Setting it replaces the
-  # default, so keep these two lines if you add your own.
+  # default, so keep these two lines if you add your own. A GS1 Digital Link QR
+  # code (an http(s) URL whose path holds /01/ and a valid 14-digit GTIN, as on
+  # newer packages) is always let through, whatever these patterns say: it
+  # names the product, and Basil Server looks it up by that GTIN.
   reject_patterns:
     - '^[a-z][a-z0-9+.-]*://'   # anything with a scheme: https://, http://, ...
     - '^www\.'                  # bare www.example.com
