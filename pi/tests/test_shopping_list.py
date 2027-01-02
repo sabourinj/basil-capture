@@ -94,8 +94,7 @@ class EmptyShelfOnScreenTest(DisplayTestCase):
         self.assertEqual(msg["badge"], "", "the stock pill goes with the result")
 
     def test_consuming_the_last_one_can_still_go_on_the_list(self):
-        self.d.show_success("Milk", 1, 0, undo_id="t1", product_id="p9",
-                            barcode="123")
+        self.d.show_success("Milk", 1, 0, undo_id="t1", product_id="p9")
         self.assertEqual(self.status()["badge"], "Last available")
         self.d._handle_list("p9")
         self.assertEqual(self.listed, ["p9"])
@@ -174,36 +173,12 @@ class EmptyShelfScreenTest(DisplayTestCase):
         self.assertEqual(msg["badge"], "None in stock")
         self.assertEqual(msg["list_id"], "1535")
         self.assertEqual(msg["undo_id"], "")
-        self.assertEqual(msg["repeat_id"], "")
         self.assertEqual(msg["print_id"], "")
 
     def test_and_the_cart_puts_it_on_the_list(self):
         self.d.show_empty_shelf(("Milk", 0, "1535"))
         self.d._handle_list("1535")
         self.assertEqual(self.listed, ["1535"])
-        self.assertEqual(self.status()["title"], "Added to list")
-
-    def test_plus_one_after_the_last_one_lands_on_the_cart(self):
-        # What happened on January 1 (sabourinj/Basil#61): the last Spicy
-        # Kung Pao Bowl was consumed ("Last available"), the next tap went
-        # to +1, the extra consume was refused, and the screen said
-        # "Not added / Out of stock" - which read as the list refusing it.
-        def refused(*a):
-            raise GrocyError(CONSUME_EMPTY, "Out of stock",
-                             empty_shelf=("Spicy Kung Pao Bowl", 0, "1310"))
-        self.d.set_repeat_handler(refused)
-        self.d.show_success("Spicy Kung Pao Bowl", 1, 0, undo_id="t1",
-                            product_id="1310", barcode="123")
-        self.assertEqual(self.status()["badge"], "Last available")
-        self.d._handle_repeat(self.d._repeat[0])
-        msg = self.status()
-        self.assertNotEqual(msg["title"], "Not added")
-        self.assertEqual(msg["title"], "Out of stock")
-        self.assertEqual(msg["list_id"], "1310")
-        self.assertEqual(msg["repeat_id"], "", "no second +1 into an empty shelf")
-        self.assertTrue(self.d._hold_until > 0, "idle waits for the screen")
-        self.d._handle_list("1310")
-        self.assertEqual(self.listed, ["1310"])
         self.assertEqual(self.status()["title"], "Added to list")
 
     def test_an_open_with_everything_already_open_says_so(self):

@@ -208,24 +208,6 @@ def main():
 
     display.set_print_handler(print_label)
 
-    # Legacy, for one release after sabourinj/Basil#68 removed +1.
-    def repeat(barcode, action, spoiled, amount):
-        # The +1 button on a result screen: one more of the same, with the
-        # action the original scan used rather than the mode set right now.
-        try:
-            if action == "open":
-                result = grocy.open_by_barcode(barcode, amount=amount)
-            else:
-                result = grocy.consume_by_barcode(barcode, amount=amount,
-                                                  spoiled=spoiled)
-        except Exception:
-            reader.beep("error")
-            raise
-        reader.beep("success")
-        return result
-
-    display.set_repeat_handler(repeat)
-
     # Scans that never reached Grocy are kept on disk and replayed, so a wifi
     # blip costs accuracy in the log rather than in stock. See scan_queue.py.
     queue = ScanQueue(b.get("offline_queue_path", "scan_queue.jsonl"),
@@ -358,9 +340,7 @@ def main():
                     display.show_success(product, consumed, remaining,
                                          undo_id=undo_id,
                                          product_id=product_id,
-                                         title=title, barcode=barcode,
-                                         action=action, spoiled=spoiled,
-                                         unit=amount)
+                                         title=title)
                     reader.beep("success")
                     last["result"] = title.lower()
                     # The item is booked, so a one-shot mode is spent: back
