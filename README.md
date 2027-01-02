@@ -183,6 +183,13 @@ label. Printing goes through Grocy's own label printer, so Grocy needs
 `FEATURE_FLAG_LABELPRINTER` and a `LABEL_PRINTER_WEBHOOK`; without them the
 display says *No label printer* rather than failing quietly.
 
+**An empty shelf offers the shopping list.** A consume or open the server
+refuses because none is in stock shows the product, *Out of stock* (or
+*Nothing to open* when all of it is open already), with the cart button
+rather than a bare error: an empty shelf is the usual reason to put something
+on the list. It is the same screen as a lookup, so the display firmware needs
+no change for it.
+
 **The idle screen shows one wide pill** with the mode now in force, and tapping
 it opens a page of the four. All four in a bar would mean 100 px targets under
 the reticle with 16 px type. One extra tap to change mode is the right way

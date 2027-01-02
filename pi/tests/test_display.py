@@ -246,12 +246,12 @@ class RepeatTest(DisplayTestCase):
         self.assertEqual(self.status()["title"], "Already used")
         self.assertEqual(self.status()["body"], "Milk")
 
-    def test_other_plus_one_failures_still_say_not_added(self):
+    def test_other_plus_one_failures_say_not_repeated(self):
         def refused(*a):
             raise Exception("no")
         self.d.set_repeat_handler(refused)
         self.d._handle_repeat(self.status()["repeat_id"])
-        self.assertEqual(self.status()["title"], "Not added")
+        self.assertEqual(self.status()["title"], "Not repeated")
 
 
 class ErrorScreenTest(DisplayTestCase):

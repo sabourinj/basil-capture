@@ -374,7 +374,11 @@ def main():
                     # Distinct tones: "Grocy said no to this item" vs "Grocy
                     # is unreachable, it's not the item's fault".
                     reader.beep("server_error" if e.server_side else "error")
-                    if not e.server_side:
+                    if not e.server_side and e.empty_shelf:
+                        # Nothing there to take: show the product with the
+                        # shopping-list button instead of a bare error.
+                        display.show_empty_shelf(e.empty_shelf, action)
+                    elif not e.server_side:
                         display.show_error(e.user_message, title=e.title)
                     else:
                         # The item left the shelf whether or not the server
