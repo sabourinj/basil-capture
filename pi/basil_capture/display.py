@@ -538,8 +538,9 @@ class Display:
             "timeout_ms": timeout_ms,
             "undo_id": undo_id,
             "list_id": list_id,
-            # Token the +1 button sends back. "" hides the button - on any
-            # screen that isn't a repeatable result, and once the window ends.
+            # Token the old +1 button sent back. Always "" now, which hides
+            # it on a display that hasn't been flashed without it yet. Drop
+            # the key with the repeat topic, a release after #68.
             "repeat_id": repeat_id,
             # The product name on its own, with no "x N" suffix. The displays
             # use `body`; this is for Home Assistant, which would otherwise
@@ -647,7 +648,8 @@ class Display:
                       timeout_ms=self.result_ms,
                       undo_id=self._undo[0][-1] if self._undo else "",
                       list_id=self._list_offer[0] if self._list_offer else "",
-                      repeat_id=self._repeat[0] if self._repeat else "",
+                      # No +1 any more (sabourinj/Basil#68): "" hides it on a
+                      # display not yet flashed without it.
                       product=product)
 
     def show_found(self, product, remaining=None, product_id=None):
@@ -917,6 +919,9 @@ class Display:
                                         product, gen)
 
     # ------------------------------------------------------------- repeat
+    # Legacy: the displays no longer have a +1 button and no screen carries
+    # a repeat token (sabourinj/Basil#68). The topic is still handled for one
+    # release so nothing breaks mid-update; drop this with it.
 
     def _handle_repeat(self, token):
         """+1: do the same thing again and fold it into the screen on show."""

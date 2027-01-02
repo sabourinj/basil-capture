@@ -52,9 +52,9 @@ substitutions:
   brand_gap: "12"
   page_title_x: "-24"
 
-  # The round header buttons (gear, Recent, undo, cart, +1, print) and the
+  # The round header buttons (gear, Recent, undo, cart, print) and the
   # Done buttons: one tap target size, a radius of half it, and the three
-  # right-hand slots they occupy. The gaps are deliberate - 12 px from the
+  # right-hand slots they occupy (a result screen uses the outer two). The gaps are deliberate - 12 px from the
   # screen edge and 24 px between buttons, double the edge margin, so a thumb
   # aimed at one doesn't land on its neighbour. The boot spinner matches.
   tap_target: "56"
@@ -153,7 +153,6 @@ substitutions:
   font_row: montserrat_28       # a mode's name, on its row of the mode page
   font_value: montserrat_28     # a setting's current value
   font_done: montserrat_28      # the Done buttons
-  font_repeat: font_bold_28     # the +1 button
 
 esphome:
   min_version: 2024.6.0

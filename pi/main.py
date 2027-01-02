@@ -208,6 +208,7 @@ def main():
 
     display.set_print_handler(print_label)
 
+    # Legacy, for one release after sabourinj/Basil#68 removed +1.
     def repeat(barcode, action, spoiled, amount):
         # The +1 button on a result screen: one more of the same, with the
         # action the original scan used rather than the mode set right now.

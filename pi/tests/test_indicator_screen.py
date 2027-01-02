@@ -42,12 +42,13 @@ class IndicatorScreenTest(unittest.TestCase):
     def test_a_result_takes_its_colour_title_and_buttons(self):
         self.status(status="success", title="Consumed", body="Oat milk",
                     badge="2 left", timeout_ms=6000, undo_id="12", list_id="4",
-                    repeat_id="r", print_id="")
+                    repeat_id="", print_id="")
         out = self.render()
         self.assertIn("--bg:#A5D6A7;--ink:#5D3A50", out)  # dark ink on green
         for text in ("Consumed", "Oat milk", "2 left", "aria-label='undo'",
-                     "aria-label='list'", "+1", "animation-duration:6000ms"):
+                     "aria-label='list'", "animation-duration:6000ms"):
             self.assertIn(text, out)
+        self.assertNotIn("+1", out, "no +1 button (sabourinj/Basil#68)")
         self.assertNotIn("print", out)
         self.assertNotIn("ind-pill", out)
 

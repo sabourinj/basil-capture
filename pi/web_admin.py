@@ -957,16 +957,17 @@ def indicator_inner(tap, now=None):
             left_ms = min(left_ms, timeout)
         except (TypeError, ValueError):
             timeout = left_ms = 0
-        # The firmware hides these when the countdown runs out.
+        # The firmware hides these when the countdown runs out. Undo and
+        # print share the outer slot (a result has one or the other); the
+        # cart is two slots in, with the middle one left as a gap. There is
+        # no +1 any more (sabourinj/Basil#68).
         if left_ms > 0:
             if status == "success" and screen.get("undo_id"):
                 icons.append(ind_icon("undo", 1))
-            if status in ("success", "found") and screen.get("list_id"):
-                icons.append(ind_icon("list", 2))
-            if status == "success" and screen.get("repeat_id"):
-                icons.append("<span class=ind-icon style='--slot:3'>+1</span>")
             if status == "found" and screen.get("print_id"):
-                icons.append(ind_icon("print", 3))
+                icons.append(ind_icon("print", 1))
+            if status in ("success", "found") and screen.get("list_id"):
+                icons.append(ind_icon("list", 3))
 
     ink = ind_ink(bg)
     asleep = screen_asleep(s)
