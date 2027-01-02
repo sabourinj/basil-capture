@@ -694,7 +694,7 @@ script:
             lv_obj_set_style_bg_color(id(bg_panel), lv_color_hex(bg), 0);
             set_ink(bg);
             show(id(reticle), false);
-            set_header_buttons(false, false, false, false, false);
+            set_header_buttons(false, false, false, false);
             lv_label_set_text(id(lbl_title), title);
             lv_label_set_text(id(lbl_body), body);
             // Hidden, not just emptied: an empty label is still a full line
@@ -748,7 +748,7 @@ script:
             lv_obj_set_style_bg_color(id(bg_panel), lv_color_hex(${color_bg}), 0);
             set_ink(${color_bg});
             show(id(reticle), true);
-            set_header_buttons(true, false, false, false, false);
+            set_header_buttons(true, false, false, false);
             lv_label_set_text(id(lbl_title), "Ready to Scan");
             // Deliberately ignores the body the Pi sends with idle (it words
             // it per scan mode): this screen stays put, as it does in the
