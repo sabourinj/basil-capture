@@ -702,6 +702,14 @@ class Display:
                       timeout_ms=self.result_ms,
                       list_id=str(product_id), product=product)
 
+    def _start_hold_locked(self, gen):
+        """For a screen main.py doesn't know about (it is parked in
+        read_scan()): keep show_idle() quiet until it ends, then go idle."""
+        self._hold_until = time.monotonic() + self.result_sec
+        timer = threading.Timer(self.result_sec, self._finish_hold, args=(gen,))
+        timer.daemon = True
+        timer.start()
+
     @staticmethod
     def _in_stock_badge(remaining):
         """The stock pill for a lookup, worded for a shelf nobody just took
@@ -930,6 +938,7 @@ class Display:
         # Not "Not added": that is the shopping list's failure, and the two
         # side by side read as one (sabourinj/Basil#61).
         error_title = "Not repeated"
+        empty_shelf = None
         result = None
         handler = self._repeat_handler
         if handler is None:
@@ -941,6 +950,7 @@ class Display:
                 error = getattr(e, "user_message", None) or "Couldn't add one"
                 # "Already used" says why on its own; the body is the name.
                 error_title = getattr(e, "title", None) or error_title
+                empty_shelf = getattr(e, "empty_shelf", None)
                 print(f"Repeat failed for {barcode}: {e}")
 
         with self._lock:
@@ -948,6 +958,15 @@ class Display:
             if gen != self._gen:
                 # A new scan owns the screen. The extra consume went through
                 # and is logged, but showing it now would clobber that scan.
+                return
+            if empty_shelf:
+                # The shelf ran out: +1 after consuming the last one. That
+                # tap is often meant as "get more", so land on the screen
+                # with the cart, not a dead end (sabourinj/Basil#61: it
+                # read "Not added / Out of stock", as if the list refused).
+                # The scans already booked stay undoable from Recent.
+                self._show_empty_shelf_locked(empty_shelf, action)
+                self._start_hold_locked(gen)
                 return
             if error:
                 self._show_timed_locked(Status.ERROR, error_title, error, gen)
@@ -979,11 +998,8 @@ class Display:
         so it can't be the one to publish idle afterwards. This screen owns its
         own timer; show_idle() stays quiet until the hold ends.
         """
-        self._hold_until = time.monotonic() + self.result_sec
         self._publish(status, title, body, timeout_ms=self.result_ms)
-        timer = threading.Timer(self.result_sec, self._finish_hold, args=(gen,))
-        timer.daemon = True
-        timer.start()
+        self._start_hold_locked(gen)
 
     def _finish_hold(self, gen):
         with self._lock:
