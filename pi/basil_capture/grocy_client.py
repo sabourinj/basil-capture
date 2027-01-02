@@ -67,13 +67,20 @@ class GrocyError(Exception):
     (timeout, network, non-400 status) rather than refusing the request (400:
     unknown barcode, out of stock). The scanner beeps differently for each, so
     "try again later" never sounds like "this item is wrong".
+
+    `.empty_shelf` is (name, stock_amount, product_id) when the refusal was
+    "there is nothing there to take" (a consume or open of a product with
+    none in stock), else None. The display then shows the product with the
+    shopping-list button rather than a bare error: an empty shelf is the
+    usual reason to put something on the list (sabourinj/Basil#61).
     """
     def __init__(self, message, user_message=None, server_side=False,
-                 title=None):
+                 title=None, empty_shelf=None):
         super().__init__(message)
         self.user_message = user_message or message
         self.server_side = server_side
         self.title = title
+        self.empty_shelf = empty_shelf
 
 
 def _path(barcode):
@@ -167,7 +174,11 @@ class GrocyClient:
             msg = self._err(r)
             if is_used_up(msg):
                 raise self._used_up(msg, self._name_or_none(barcode))
-            raise GrocyError(msg, self._friendly_400(msg))
+            friendly = self._friendly_400(msg)
+            raise GrocyError(msg, friendly,
+                             empty_shelf=(self._empty_shelf(barcode)
+                                          if friendly == "Out of stock"
+                                          else None))
 
         self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
@@ -242,7 +253,11 @@ class GrocyClient:
             # neither is server_side: retrying would give the same answer.
             if is_used_up(msg):
                 raise self._used_up(msg, name)
-            raise GrocyError(msg, self._friendly_open_400(msg))
+            friendly = self._friendly_open_400(msg)
+            raise GrocyError(msg, friendly,
+                             empty_shelf=(self._empty_shelf(barcode)
+                                          if friendly == "None in stock"
+                                          else None))
 
         self._raise_if_refused(r)
         raise GrocyError(f"HTTP {r.status_code}", f"Error {r.status_code}",
@@ -436,6 +451,13 @@ class GrocyClient:
         except (requests.RequestException, ValueError):
             pass
         return barcode, None, None
+
+    def _empty_shelf(self, barcode):
+        """(name, stock_amount, product_id) for GrocyError.empty_shelf, or
+        None if the product can't be identified - then there is nothing to
+        put on the list and the plain error stands."""
+        name, stock, pid = self._product_details(barcode)
+        return (name, stock, pid) if pid else None
 
     @staticmethod
     def _to_number(raw):

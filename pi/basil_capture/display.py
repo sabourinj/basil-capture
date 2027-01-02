@@ -671,6 +671,37 @@ class Display:
                           print_id=offer[0] if offer else "",
                           product=product)
 
+    def show_empty_shelf(self, empty_shelf, action="consume"):
+        """A consume or open refused because there is nothing there to take.
+
+        [empty_shelf] is GrocyError.empty_shelf: (name, stock, product_id).
+        Rather than a bare red error, show the product with the shopping-list
+        button - an empty shelf is the usual reason to put it on the list
+        (sabourinj/Basil#61). It reuses the "found" screen, which the display
+        firmware already draws with the cart, so no firmware change is needed.
+        Nothing was booked, so there is no undo or +1.
+        """
+        with self._lock:
+            self._supersede()
+            self._show_empty_shelf_locked(empty_shelf, action)
+
+    def _show_empty_shelf_locked(self, empty_shelf, action):
+        product, remaining, product_id = empty_shelf
+        if action == "open" and remaining is not None and remaining > 0:
+            title = "Nothing to open"  # all of it is open already
+        else:
+            title = "Out of stock"
+        expires = time.monotonic() + self.result_sec + UNDO_GRACE_SEC
+        self._title = title
+        self._undo = None
+        self._repeat = None
+        self._print_offer = None
+        self._list_offer = (str(product_id), product, expires)
+        self._publish(Status.FOUND, title, product,
+                      badge=self._in_stock_badge(remaining),
+                      timeout_ms=self.result_ms,
+                      list_id=str(product_id), product=product)
+
     @staticmethod
     def _in_stock_badge(remaining):
         """The stock pill for a lookup, worded for a shelf nobody just took
@@ -896,7 +927,9 @@ class Display:
             title = self._title
 
         error = None
-        error_title = "Not added"
+        # Not "Not added": that is the shopping list's failure, and the two
+        # side by side read as one (sabourinj/Basil#61).
+        error_title = "Not repeated"
         result = None
         handler = self._repeat_handler
         if handler is None:
